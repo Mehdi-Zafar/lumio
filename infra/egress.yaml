@@ -1,0 +1,9 @@
+# Runs in LiveKit's network namespace (see docker-compose.yml), so localhost is the SFU.
+api_key: devkey
+api_secret: lumio-dev-secret-change-me-0123456789abcdef
+ws_url: ws://localhost:7880
+insecure: true
+redis:
+  address: redis:6379
+health_port: 9090
+log_level: info

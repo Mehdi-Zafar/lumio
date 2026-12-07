@@ -1,0 +1,37 @@
+@import "tailwindcss";
+@import "@lumio/ui/tailwind.css";
+@import "@fontsource-variable/inter";
+@import "@fontsource/space-grotesk/500.css";
+@import "@fontsource/space-grotesk/600.css";
+
+/* Scan the shared UI package for class names too. */
+@source "../../../../packages/ui/src";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* Speaker glow: fades in and out, never flashes. */
+.speaker-glow {
+  box-shadow:
+    0 0 0 2px var(--accent),
+    0 0 36px 4px var(--accent-glow);
+  transition: box-shadow var(--dur) var(--ease);
+}
+
+.lumio-fade {
+  animation: lumio-fade var(--dur) var(--ease);
+}
+.lumio-pop {
+  animation: lumio-pop var(--dur) var(--ease);
+}
+
+@keyframes lumio-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes lumio-pop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}

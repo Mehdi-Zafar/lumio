@@ -1,0 +1,102 @@
+/*
+ * Lumio design tokens. Source of truth: DESIGN.md.
+ * Components must use these semantic variables (or the Tailwind utilities mapped to them),
+ * never raw color values.
+ */
+
+:root {
+  /* ---- Type ---- */
+  --type-display: "Space Grotesk", "Inter Variable", system-ui, sans-serif;
+  --type-body: "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --type-mono: ui-monospace, "SFMono-Regular", "Cascadia Code", Menlo, Consolas, monospace;
+  /* Type scale from DESIGN.md: 12, 13, 14, 16, 18, 22, 40 (exposed as text-12 ... text-40). */
+
+  /* ---- Shape (user customizable through --radius-scale) ---- */
+  --radius-scale: 1;
+  --shape-control: calc(14px * var(--radius-scale));
+  --shape-card: calc(16px * var(--radius-scale));
+  --shape-tile: calc(22px * var(--radius-scale));
+  --shape-panel: calc(22px * var(--radius-scale));
+  --shape-dock: calc(24px * var(--radius-scale));
+
+  /* ---- Spacing (4px base; density scales it) ---- */
+  --density: 1;
+  --space-unit: calc(4px * var(--density));
+  --screen-pad: 20px;
+  --touch-target: 44px;
+  --panel-width: 340px;
+
+  /* ---- Motion ---- */
+  --dur-fast: 180ms;
+  --dur: 240ms;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  /* ---- Fixed brand colors (identical in both themes) ---- */
+  --accent: #ffb547;
+  --on-accent: #1c1202;
+  --danger: #c9243f;
+  --on-danger: #ffffff;
+}
+
+@media (max-width: 640px) {
+  :root {
+    --screen-pad: 16px;
+  }
+}
+
+/* Dark theme */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0e1116;
+  --surface: #171b22;
+  --raised: #222833;
+  --line: #2e3542;
+  --text: #f2f4f8;
+  --muted: #a3acbd;
+  --accent-text: #ffb547;
+  --teal: #3dd6c6;
+  --tile-1: #243247;
+  --tile-2: #2f2a45;
+  --tile-3: #1f3a38;
+  --tile-4: #3a2c2a;
+  --chip: rgb(14 17 22 / 0.86);
+  --scrim: rgb(0 0 0 / 0.55);
+  --raised-hover: color-mix(in srgb, var(--raised) 82%, var(--text));
+  --accent-glow: color-mix(in srgb, var(--accent) 22%, transparent);
+  --shadow-float: 0 12px 40px rgb(0 0 0 / 0.45);
+}
+
+/* Light theme (also the pre-script fallback) */
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f6f9;
+  --surface: #ffffff;
+  --raised: #ebeef3;
+  --line: #d8dde6;
+  --text: #141821;
+  --muted: #545d6e;
+  --accent-text: #8a5200;
+  --teal: #0b6f66;
+  --tile-1: #d5e0f2;
+  --tile-2: #e2dcf4;
+  --tile-3: #d0ebe7;
+  --tile-4: #f3e0d8;
+  --chip: rgb(255 255 255 / 0.92);
+  --scrim: rgb(20 24 33 / 0.35);
+  --raised-hover: color-mix(in srgb, var(--raised) 88%, var(--text));
+  --accent-glow: color-mix(in srgb, var(--accent) 28%, transparent);
+  --shadow-float: 0 12px 36px rgb(20 24 33 / 0.12);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur: 0ms;
+  }
+}
+
+:root[data-reduced-motion="true"] {
+  --dur-fast: 0ms;
+  --dur: 0ms;
+}

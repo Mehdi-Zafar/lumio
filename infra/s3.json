@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "lumio",
+      "credentials": [{ "accessKey": "lumio", "secretKey": "lumio-s3-secret" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}
