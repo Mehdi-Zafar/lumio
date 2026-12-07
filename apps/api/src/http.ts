@@ -1,0 +1,66 @@
+import { AppError } from "@lumio/shared";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { z } from "zod";
+
+export type SessionUser = {
+  id: string;
+  name: string;
+  email: string;
+  isAnonymous: boolean;
+};
+
+declare module "fastify" {
+  interface FastifyRequest {
+    sessionUser: SessionUser | null;
+  }
+}
+
+/** Parses `data` with `schema` or throws a 400 with field messages the UI can show. */
+export function parse<T extends z.ZodType>(schema: T, data: unknown): z.infer<T> {
+  const result = schema.safeParse(data);
+  if (!result.success) {
+    const first = result.error.issues[0];
+    throw new AppError("bad_request", first?.message ?? "Invalid request.", {
+      fields: result.error.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
+    });
+  }
+  return result.data;
+}
+
+export function requireUser(request: FastifyRequest): SessionUser {
+  if (!request.sessionUser) {
+    throw new AppError("unauthorized", "Sign in or join as a guest to continue.");
+  }
+  return request.sessionUser;
+}
+
+export function requireAccount(request: FastifyRequest): SessionUser {
+  const sessionUser = requireUser(request);
+  if (sessionUser.isAnonymous) {
+    throw new AppError("forbidden", "Create a free account to do this.");
+  }
+  return sessionUser;
+}
+
+/** Converts thrown errors into the shared ApiErrorBody shape. Internal details are never leaked. */
+export function installErrorHandler(app: FastifyInstance): void {
+  app.setErrorHandler((error: unknown, request: FastifyRequest, reply: FastifyReply) => {
+    if (error instanceof AppError) {
+      return reply.code(error.status).send(error.toBody());
+    }
+    const status = (error as { statusCode?: number }).statusCode;
+    if (status === 429) {
+      return reply.code(429).send(new AppError("rate_limited", "Too many attempts. Wait a moment and try again.").toBody());
+    }
+    if (status && status >= 400 && status < 500) {
+      const message = error instanceof Error ? error.message : "Invalid request.";
+      return reply.code(status).send(new AppError("bad_request", message).toBody());
+    }
+    request.log.error({ err: error }, "unhandled error");
+    return reply.code(500).send(new AppError("internal", "Something went wrong on our side. Please try again.").toBody());
+  });
+
+  app.setNotFoundHandler((_request, reply) => {
+    return reply.code(404).send(new AppError("not_found", "Not found.").toBody());
+  });
+}

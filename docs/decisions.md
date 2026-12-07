@@ -34,3 +34,36 @@ and also applies saved accent, density and radius preferences.
 **D8. Spacing scales with density.** Tailwind's `--spacing` is bound to `--space-unit` (`4px * --density`), so
 a compact or comfortable density preference changes the whole layout. Touch targets use `min-h-11` style
 minimums and the `--touch-target` token, and density is clamped so they stay at least 44px.
+
+## Phase 1
+
+**D9. Guests are Better Auth anonymous users.** "Join by link without an account" uses the `anonymous` plugin:
+the browser gets a real HTTP-only session cookie, so every API call (join, later chat) is authorized the same
+way. Guests cannot create meetings (`requireAccount`). Their chosen display name is stored on the anonymous user.
+
+**D10. LiveKit identity = user id.** One identity per person per room. A second join from another tab or device
+replaces the first; the first tab shows "You joined from somewhere else" with "Use this tab instead". This is
+the spec's "duplicate join" handling and keeps roles and history keyed by user.
+
+**D11. Join tokens are minted per join, live 10 minutes, carry least-privilege grants.** No `roomAdmin`,
+`roomRecord` or `canUpdateOwnMetadata`; role lives in server-set participant metadata. LiveKit refreshes tokens
+for connected clients, so long calls are unaffected. Host powers will go through API routes that check the role.
+
+**D12. Pre-join tracks are handed to the call.** The camera and mic opened for the preview are published as-is
+(blur processor included), so joining does not re-open devices: faster joins and no camera flicker. If Join is
+pressed before a preview track has started, the call acquires the device itself.
+
+**D13. Meeting history from LiveKit webhooks.** Join rows are written when the token is minted; `participant_left`
+(scoped to rows created before that connection joined, so a rejoin is not closed) and `room_started`/`room_finished`
+keep status and times correct. LiveKit reaches the API at `host.docker.internal:3001` in development.
+
+**D14. Network check measures the path to Lumio's API.** Latency (median of 3 pings), 256 KB download and upload
+against `/api/network/*`. It is a fast pre-join signal, not a WebRTC test; Phase 6's connection doctor adds live
+WebRTC stats.
+
+**D15. Background blur uses `@livekit/track-processors`.** By default it downloads the MediaPipe segmentation
+model from Google's CDN on first use. To self-host, pass `assetPaths` (see the library docs). The toggle is hidden
+when the browser lacks support.
+
+**D16. Grid tiles are sized by a best-fit search.** `fitGrid` tries every column count and keeps the one with the
+largest 16:9 tiles for the stage's measured size, so the same grid works on a phone in portrait and on ultrawide.

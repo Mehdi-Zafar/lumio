@@ -15,6 +15,21 @@ const ConfigSchema = z.object({
   REDIS_URL: z.string().default("redis://localhost:6379"),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
   TRUST_PROXY: booleanish,
+
+  /** Signs auth cookies and tokens. At least 32 random characters. */
+  BETTER_AUTH_SECRET: z.string().min(32, "BETTER_AUTH_SECRET must be at least 32 characters"),
+  /** Google sign-in is enabled only when both are set. */
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
+
+  /** LiveKit server API (server to server). */
+  LIVEKIT_URL: z.string().default("http://localhost:7880"),
+  /** LiveKit WebSocket URL handed to browsers. */
+  LIVEKIT_PUBLIC_URL: z.string().default("ws://localhost:7880"),
+  LIVEKIT_API_KEY: z.string().min(1),
+  LIVEKIT_API_SECRET: z.string().min(32),
+  /** Lifetime of a LiveKit join token. LiveKit refreshes tokens for connected clients itself. */
+  LIVEKIT_TOKEN_TTL: z.string().default("10m"),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;

@@ -1,0 +1,266 @@
+import { describePresent, DisplayName, type MeetingSummary } from "@lumio/shared";
+import { Avatar, Button, Chip, cn, SelectField, Spinner, TextField, tileColorClass } from "@lumio/ui";
+import type { LocalAudioTrack, LocalVideoTrack } from "livekit-client";
+import { Mic, MicOff, Sparkles, Video, VideoOff } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { FormError } from "@/components/AuthLayout";
+import { backgroundEffectsSupported, setBlur } from "@/features/media/background";
+import { loadDevicePrefs, saveDevicePrefs } from "@/features/media/device-prefs";
+import { describeMediaProblem } from "@/features/media/media-errors";
+import { runNetworkCheck, type NetworkResult } from "@/features/media/network-check";
+import { useAudioLevel } from "@/features/media/use-audio-level";
+import { supportsOutputSelection, useDevices } from "@/features/media/use-devices";
+import { usePreviewTracks } from "@/features/media/use-preview-tracks";
+import { VideoPreview } from "@/features/media/VideoPreview";
+
+export type JoinChoices = {
+  displayName: string;
+  audioEnabled: boolean;
+  videoEnabled: boolean;
+  audioDeviceId: string | undefined;
+  videoDeviceId: string | undefined;
+  speakerDeviceId: string | undefined;
+  blur: boolean;
+  /** Live preview tracks handed to the call so it starts instantly without re-opening devices. */
+  audioTrack: LocalAudioTrack | undefined;
+  videoTrack: LocalVideoTrack | undefined;
+};
+
+type Props = {
+  summary: MeetingSummary;
+  /** Guests type a name; account holders join under their account name. */
+  askName: boolean;
+  defaultName: string;
+  joining: boolean;
+  error: string | null;
+  onJoin: (choices: JoinChoices) => void;
+};
+
+export function PreJoin({ summary, askName, defaultName, joining, error, onJoin }: Props) {
+  const [prefs, setPrefs] = useState(loadDevicePrefs);
+  const [name, setName] = useState(defaultName);
+  const [nameError, setNameError] = useState<string | undefined>();
+  const preview = usePreviewTracks(prefs);
+  const level = useAudioLevel(preview.audio.track?.mediaStreamTrack);
+  const blurSupported = backgroundEffectsSupported();
+
+  // Device labels are only readable after permission is granted, so refresh lists once tracks start.
+  const permissionKey = `${Boolean(preview.audio.track)}-${Boolean(preview.video.track)}`;
+  const microphones = useDevices("audioinput", permissionKey);
+  const cameras = useDevices("videoinput", permissionKey);
+  const speakers = useDevices("audiooutput", permissionKey);
+
+  useEffect(() => saveDevicePrefs(prefs), [prefs]);
+
+  useEffect(() => {
+    const track = preview.video.track;
+    if (track && blurSupported) {
+      setBlur(track, prefs.blur).catch(() => setPrefs((current) => ({ ...current, blur: false })));
+    }
+  }, [preview.video.track, prefs.blur, blurSupported]);
+
+  const network = useNetworkCheck();
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const parsedName = DisplayName.safeParse(name);
+    if (askName && !parsedName.success) {
+      setNameError(parsedName.error.issues[0]?.message);
+      return;
+    }
+    setNameError(undefined);
+    onJoin({
+      displayName: parsedName.success ? parsedName.data : defaultName,
+      // A track that is still starting is acquired by the call itself; only a real device problem turns it off.
+      audioEnabled: prefs.audioEnabled && !preview.audio.problem,
+      videoEnabled: prefs.videoEnabled && !preview.video.problem,
+      audioDeviceId: prefs.audioDeviceId,
+      videoDeviceId: prefs.videoDeviceId,
+      speakerDeviceId: prefs.speakerDeviceId,
+      blur: prefs.blur,
+      audioTrack: preview.audio.handOff(),
+      videoTrack: preview.video.handOff(),
+    });
+  }
+
+  const videoProblem = prefs.videoEnabled ? preview.video.problem : undefined;
+  const audioProblem = prefs.audioEnabled ? preview.audio.problem : undefined;
+
+  return (
+    <main className="mx-auto grid min-h-dvh w-full max-w-[1440px] items-center gap-8 pad-screen py-8 lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-12 lg:px-20">
+      <section aria-label="Camera preview" className="flex flex-col items-center gap-4">
+        <div
+          className={cn(
+            "relative grid aspect-video w-full place-items-center overflow-hidden rounded-tile",
+            tileColorClass("self-preview-3"),
+          )}
+        >
+          {preview.video.track && prefs.videoEnabled ? (
+            <VideoPreview track={preview.video.track} className="size-full object-cover" />
+          ) : preview.video.starting ? (
+            <Spinner label="Starting camera" className="size-8 text-muted" />
+          ) : (
+            <Avatar name={name || "You"} label="You" size="xl" className="size-28 sm:size-36" />
+          )}
+          <Chip className="absolute bottom-3 left-3">Camera preview</Chip>
+          {preview.audio.track && prefs.audioEnabled ? <LevelMeter level={level} /> : null}
+        </div>
+
+        <div className="flex flex-wrap justify-center gap-2.5">
+          <Button
+            onClick={() => setPrefs((p) => ({ ...p, audioEnabled: !p.audioEnabled }))}
+            icon={prefs.audioEnabled ? <Mic aria-hidden className="size-5" /> : <MicOff aria-hidden className="size-5" />}
+            size="lg"
+          >
+            {prefs.audioEnabled ? "Mic on" : "Mic off"}
+          </Button>
+          <Button
+            onClick={() => setPrefs((p) => ({ ...p, videoEnabled: !p.videoEnabled }))}
+            icon={prefs.videoEnabled ? <Video aria-hidden className="size-5" /> : <VideoOff aria-hidden className="size-5" />}
+            size="lg"
+          >
+            {prefs.videoEnabled ? "Camera on" : "Camera off"}
+          </Button>
+          {blurSupported ? (
+            <Button
+              pressed={prefs.blur}
+              disabled={!prefs.videoEnabled || !preview.video.track}
+              onClick={() => setPrefs((p) => ({ ...p, blur: !p.blur }))}
+              icon={<Sparkles aria-hidden className="size-5" />}
+              size="lg"
+            >
+              Blur background
+            </Button>
+          ) : null}
+        </div>
+
+        {videoProblem || audioProblem ? (
+          <div role="alert" className="flex max-w-xl flex-col items-center gap-2 text-center text-14 text-muted">
+            {videoProblem ? <p>{describeMediaProblem("camera", videoProblem)}</p> : null}
+            {audioProblem ? <p>{describeMediaProblem("microphone", audioProblem)}</p> : null}
+            <Button size="sm" variant="ghost" onClick={preview.retry}>
+              Try again
+            </Button>
+          </div>
+        ) : null}
+      </section>
+
+      <form onSubmit={submit} className="flex flex-col gap-5" noValidate>
+        <p className="font-display text-22 text-accent-text">Lumio</p>
+        <h1 className="text-40 leading-tight">Ready to join {summary.title}?</h1>
+        <p className="text-16 text-muted" aria-live="polite">
+          {describePresent(summary.present)}
+        </p>
+
+        {askName ? (
+          <TextField
+            label="Your name"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            autoComplete="name"
+            error={nameError}
+            maxLength={60}
+            autoFocus
+          />
+        ) : null}
+
+        <SelectField
+          label="Microphone"
+          value={prefs.audioDeviceId ?? microphones[0]?.value ?? ""}
+          onChange={(event) => setPrefs((p) => ({ ...p, audioDeviceId: event.target.value }))}
+          options={microphones.length > 0 ? microphones : [{ value: "", label: "No microphone found" }]}
+          disabled={microphones.length === 0}
+        />
+        <SelectField
+          label="Camera"
+          value={prefs.videoDeviceId ?? cameras[0]?.value ?? ""}
+          onChange={(event) => setPrefs((p) => ({ ...p, videoDeviceId: event.target.value }))}
+          options={cameras.length > 0 ? cameras : [{ value: "", label: "No camera found" }]}
+          disabled={cameras.length === 0}
+        />
+        {supportsOutputSelection() ? (
+          <SelectField
+            label="Speaker"
+            value={prefs.speakerDeviceId ?? "default"}
+            onChange={(event) => setPrefs((p) => ({ ...p, speakerDeviceId: event.target.value }))}
+            options={[
+              { value: "default", label: "System default" },
+              ...speakers.filter((speaker) => speaker.value !== "default"),
+            ]}
+          />
+        ) : null}
+
+        <NetworkStatus result={network} />
+        <FormError message={error} />
+
+        <Button type="submit" variant="accent" size="lg" loading={joining} className="w-full">
+          Join meeting
+        </Button>
+      </form>
+    </main>
+  );
+}
+
+function LevelMeter({ level }: { level: number }) {
+  const bars = 5;
+  return (
+    <div
+      role="meter"
+      aria-label="Microphone level"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(level * 100)}
+      className="absolute bottom-3 right-3 flex h-7 items-end gap-1 rounded-[8px] bg-chip px-2 py-1.5"
+    >
+      {Array.from({ length: bars }, (_, index) => (
+        <span
+          key={index}
+          className={cn(
+            "w-1 rounded-full transition-colors duration-100",
+            level * bars > index ? "bg-teal" : "bg-line",
+          )}
+          style={{ height: `${30 + index * 17}%` }}
+        />
+      ))}
+    </div>
+  );
+}
+
+function useNetworkCheck(): NetworkResult | "checking" | "failed" {
+  const [result, setResult] = useState<NetworkResult | "checking" | "failed">("checking");
+  useEffect(() => {
+    const controller = new AbortController();
+    runNetworkCheck(controller.signal)
+      .then(setResult)
+      .catch((error: unknown) => {
+        if (!(error instanceof DOMException && error.name === "AbortError")) {
+          setResult("failed");
+        }
+      });
+    return () => controller.abort();
+  }, []);
+  return result;
+}
+
+function NetworkStatus({ result }: { result: NetworkResult | "checking" | "failed" }) {
+  if (result === "checking") {
+    return (
+      <p className="flex items-center gap-2 text-14 text-muted" role="status">
+        <Spinner /> Checking your network…
+      </p>
+    );
+  }
+  if (result === "failed") {
+    return (
+      <p className="text-14 font-semibold text-danger" role="status">
+        We could not reach Lumio. Check your connection.
+      </p>
+    );
+  }
+  const tone = result.verdict === "good" ? "text-teal" : result.verdict === "fair" ? "text-accent-text" : "text-danger";
+  return (
+    <p className={cn("text-14 font-semibold", tone)} role="status" title={`${Math.round(result.latencyMs)} ms round trip`}>
+      {result.message}
+    </p>
+  );
+}

@@ -12,39 +12,26 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_USER: lumio
-          POSTGRES_PASSWORD: lumio
-          POSTGRES_DB: lumio
-        ports: ["55432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U lumio" --health-interval 3s --health-retries 20
-      redis:
-        image: redis:7-alpine
-        ports: ["6379:6379"]
-        options: >-
-          --health-cmd "redis-cli ping" --health-interval 3s --health-retries 20
-    env:
-      DATABASE_URL: postgres://lumio:lumio@localhost:55432/lumio
-      REDIS_URL: redis://localhost:6379
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      - name: Start infrastructure (Postgres, Redis, LiveKit, S3)
+        run: docker compose up -d postgres redis livekit s3 --wait
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: cp .env.example .env
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm db:migrate
+        env:
+          DATABASE_URL: postgres://lumio:lumio@localhost:55432/lumio
       - run: pnpm test
       - run: pnpm --filter @lumio/web exec playwright install --with-deps chromium
-      - run: pnpm e2e --project=chromium
+      - run: pnpm e2e --project=chromium --project=mobile
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
