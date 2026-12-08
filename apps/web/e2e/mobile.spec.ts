@@ -30,6 +30,14 @@ test.describe("mobile web @mobile", () => {
       const box = await button.boundingBox();
       expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
     }
+
+    // The compact dock keeps the rest in More: raising a hand from there reaches the host.
+    await page.getByRole("button", { name: "More" }).click();
+    await page.getByRole("menuitem", { name: "Raise hand" }).click();
+    await expect(tile(hostPage, "Phone Guest")).toHaveAttribute("aria-label", /hand raised, number 1/);
+    await page.getByRole("button", { name: "More" }).click();
+    await page.getByRole("menuitem", { name: "React 👍" }).click();
+    await expect(tile(hostPage, "Phone Guest").getByText("👍")).toBeVisible();
     await desktop.close();
   });
 });

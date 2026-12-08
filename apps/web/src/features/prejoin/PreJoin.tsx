@@ -21,6 +21,7 @@ export type JoinChoices = {
   videoDeviceId: string | undefined;
   speakerDeviceId: string | undefined;
   blur: boolean;
+  passcode: string | undefined;
   /** Live preview tracks handed to the call so it starts instantly without re-opening devices. */
   audioTrack: LocalAudioTrack | undefined;
   videoTrack: LocalVideoTrack | undefined;
@@ -33,13 +34,19 @@ type Props = {
   defaultName: string;
   joining: boolean;
   error: string | null;
+  /** Show the passcode field (the meeting has one and the viewer is not a host). */
+  needsPasscode: boolean;
+  passcodeError: string | undefined;
+  /** Bumped after a failed join: the handed-off preview tracks were stopped, so start fresh ones. */
+  failedAttempts: number;
   onJoin: (choices: JoinChoices) => void;
 };
 
-export function PreJoin({ summary, askName, defaultName, joining, error, onJoin }: Props) {
+export function PreJoin({ summary, askName, defaultName, joining, error, needsPasscode, passcodeError, failedAttempts, onJoin }: Props) {
   const [prefs, setPrefs] = useState(loadDevicePrefs);
   const [name, setName] = useState(defaultName);
   const [nameError, setNameError] = useState<string | undefined>();
+  const [passcode, setPasscode] = useState("");
   const preview = usePreviewTracks(prefs);
   const level = useAudioLevel(preview.audio.track?.mediaStreamTrack);
   const blurSupported = backgroundEffectsSupported();
@@ -51,6 +58,13 @@ export function PreJoin({ summary, askName, defaultName, joining, error, onJoin 
   const speakers = useDevices("audiooutput", permissionKey);
 
   useEffect(() => saveDevicePrefs(prefs), [prefs]);
+
+  const { retry } = preview;
+  useEffect(() => {
+    if (failedAttempts > 0) {
+      retry();
+    }
+  }, [failedAttempts, retry]);
 
   useEffect(() => {
     const track = preview.video.track;
@@ -78,6 +92,7 @@ export function PreJoin({ summary, askName, defaultName, joining, error, onJoin 
       videoDeviceId: prefs.videoDeviceId,
       speakerDeviceId: prefs.speakerDeviceId,
       blur: prefs.blur,
+      passcode: needsPasscode ? passcode.trim() : undefined,
       audioTrack: preview.audio.handOff(),
       videoTrack: preview.video.handOff(),
     });
@@ -161,6 +176,18 @@ export function PreJoin({ summary, askName, defaultName, joining, error, onJoin 
             error={nameError}
             maxLength={60}
             autoFocus
+          />
+        ) : null}
+
+        {needsPasscode ? (
+          <TextField
+            label="Meeting passcode"
+            value={passcode}
+            onChange={(event) => setPasscode(event.target.value)}
+            autoComplete="off"
+            error={passcodeError}
+            maxLength={64}
+            autoFocus={!askName}
           />
         ) : null}
 

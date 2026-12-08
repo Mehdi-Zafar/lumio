@@ -12,8 +12,12 @@ export class TestClient {
 
   constructor(private readonly app: FastifyInstance) {}
 
+  cookieHeader(): string {
+    return [...this.cookies].map(([name, value]) => `${name}=${value}`).join("; ");
+  }
+
   async request(options: InjectOptions & { url: string }) {
-    const cookieHeader = [...this.cookies].map(([name, value]) => `${name}=${value}`).join("; ");
+    const cookieHeader = this.cookieHeader();
     const response = await this.app.inject({
       ...options,
       headers: {

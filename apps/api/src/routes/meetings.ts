@@ -1,18 +1,57 @@
 import {
+  AppError,
   CreateMeetingInput,
+  HandInput,
+  HostAction,
+  isHostRole,
   JoinInput,
   MeetingCode,
+  publicSettings,
+  UpdateMeetingSettingsInput,
   type JoinResponse,
   type MeetingSummary,
+  type WaitingResponse,
 } from "@lumio/shared";
-import type { FastifyPluginAsync } from "fastify";
-import { parse, requireAccount, requireUser } from "../http";
+import type { FastifyPluginAsync, FastifyRequest } from "fastify";
+import { z } from "zod";
+import { parse, requireAccount, requireUser, type SessionUser } from "../http";
 import type { LiveKit } from "../livekit";
-import { createMeeting, findMeetingByCode, hostNameOf, recordJoin, roleFor } from "../services/meetings";
+import type { Lobby } from "../services/lobby";
+import {
+  createMeeting,
+  findMeetingByCode,
+  hostNameOf,
+  recordJoin,
+  roleFor,
+  saveSettings,
+  settingsOf,
+  type MeetingRow,
+} from "../services/meetings";
+import type { Moderation } from "../services/moderation";
+import { hashPasscode, verifyPasscode } from "../services/passcode";
+import { allowedSources } from "../services/permissions";
 
-export function meetingRoutes(livekit: LiveKit): FastifyPluginAsync {
+const MAX_PASSCODE_ATTEMPTS = 5;
+
+type CodeParams = { Params: { code: string } };
+type TargetParams = { Params: { code: string; identity: string } };
+
+export function meetingRoutes(livekit: LiveKit, lobby: Lobby, moderation: Moderation): FastifyPluginAsync {
   return async (app) => {
     const { db } = app.deps;
+
+    async function loadMeeting(request: FastifyRequest<CodeParams>): Promise<MeetingRow> {
+      const code = parse(MeetingCode, request.params.code);
+      return findMeetingByCode(db, code);
+    }
+
+    async function requireHost(row: MeetingRow, viewer: SessionUser) {
+      const role = await roleFor(db, row, viewer);
+      if (!isHostRole(role)) {
+        throw new AppError("forbidden", "Only the host and co-hosts can do that.");
+      }
+      return role;
+    }
 
     app.post("/meetings", async (request, reply) => {
       const viewer = requireAccount(request);
@@ -21,10 +60,14 @@ export function meetingRoutes(livekit: LiveKit): FastifyPluginAsync {
       return reply.code(201).send({ id: row.id, code: row.code, title: row.title });
     });
 
-    app.get<{ Params: { code: string } }>("/meetings/:code", async (request) => {
-      const code = parse(MeetingCode, request.params.code);
-      const row = await findMeetingByCode(db, code);
-      const [hostName, present] = await Promise.all([hostNameOf(db, row), livekit.presentNames(row.id)]);
+    app.get<CodeParams>("/meetings/:code", async (request) => {
+      const row = await loadMeeting(request);
+      const viewer = request.sessionUser;
+      const [hostName, present, viewerRole] = await Promise.all([
+        hostNameOf(db, row),
+        livekit.presentNames(row.id),
+        viewer ? roleFor(db, row, viewer) : Promise.resolve(null),
+      ]);
       const summary: MeetingSummary = {
         id: row.id,
         code: row.code,
@@ -32,22 +75,45 @@ export function meetingRoutes(livekit: LiveKit): FastifyPluginAsync {
         hostName,
         status: row.status,
         present,
-        isHost: request.sessionUser?.id === row.hostId,
+        viewerRole,
+        isHost: viewerRole === "host",
+        settings: publicSettings(settingsOf(row)),
       };
       return summary;
     });
 
-    app.post<{ Params: { code: string } }>(
+    app.post<CodeParams>(
       "/meetings/:code/join",
-      { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } },
-      async (request) => {
+      { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } },
+      async (request, reply) => {
         const viewer = requireUser(request);
-        const code = parse(MeetingCode, request.params.code);
         const input = parse(JoinInput, request.body);
-        const row = await findMeetingByCode(db, code);
-        const role = roleFor(row, viewer);
+        const row = await loadMeeting(request);
+        const settings = settingsOf(row);
+        const role = await roleFor(db, row, viewer);
+        const host = isHostRole(role);
         // Account holders join under their account name; guests pick theirs on the pre-join screen.
         const displayName = viewer.isAnonymous ? input.displayName : viewer.name;
+
+        if (!host) {
+          if (await lobby.isRemoved(row.id, viewer.id)) {
+            throw new AppError("forbidden", "You were removed from this meeting and cannot rejoin it.");
+          }
+          if (settings.locked) {
+            throw new AppError("forbidden", "This meeting is locked. Ask the host to unlock it.");
+          }
+          if (settings.passcodeHash && !(await lobby.hasPassedPasscode(row.id, viewer.id))) {
+            await checkPasscode(row, viewer, settings.passcodeHash, input.passcode);
+          }
+          if (settings.waitingRoom && !(await lobby.isAdmitted(row.id, viewer.id))) {
+            await lobby.touch(row.id, { userId: viewer.id, displayName, isGuest: viewer.isAnonymous, since: Date.now() });
+            const waiting: WaitingResponse = {
+              status: "waiting",
+              meeting: { id: row.id, code: row.code, title: row.title },
+            };
+            return reply.code(202).send(waiting);
+          }
+        }
 
         await recordJoin(db, row, viewer, displayName, role);
         const token = await livekit.mintToken({
@@ -55,16 +121,136 @@ export function meetingRoutes(livekit: LiveKit): FastifyPluginAsync {
           identity: viewer.id,
           name: displayName,
           metadata: { role, userId: viewer.id },
+          sources: allowedSources(role, settings, false),
         });
         const response: JoinResponse = {
+          status: "joined",
           token,
           serverUrl: livekit.publicUrl,
           role,
           identity: viewer.id,
           meeting: { id: row.id, code: row.code, title: row.title },
         };
-        return response;
+        return reply.code(200).send(response);
       },
     );
+
+    async function checkPasscode(row: MeetingRow, viewer: SessionUser, hash: string, passcode: string | undefined) {
+      if (!passcode) {
+        throw new AppError("unauthorized", "This meeting needs a passcode.", { reason: "passcode_required" });
+      }
+      const attempts = await lobby.countPasscodeAttempt(row.id, viewer.id);
+      if (attempts > MAX_PASSCODE_ATTEMPTS) {
+        throw new AppError("rate_limited", "Too many wrong passcodes. Try again in 15 minutes.");
+      }
+      if (!(await verifyPasscode(passcode, hash))) {
+        throw new AppError("forbidden", "That passcode is not right.", { reason: "passcode_wrong" });
+      }
+      await lobby.markPasscodePassed(row.id, viewer.id);
+    }
+
+    // ----- Waiting room -------------------------------------------------------------------------------
+
+    /** Waiting browsers check in so stale entries (closed tabs) drop off the host's list. */
+    app.post<CodeParams>("/meetings/:code/lobby/heartbeat", async (request) => {
+      const viewer = requireUser(request);
+      const row = await loadMeeting(request);
+      const input = parse(z.object({ displayName: z.string().trim().min(1).max(60) }), request.body);
+      if (await lobby.isAdmitted(row.id, viewer.id)) {
+        return { admitted: true };
+      }
+      // Only refreshes an entry created by /join, so its checks (removed, locked, passcode) cannot be skipped.
+      if (!(await lobby.isWaiting(row.id, viewer.id))) {
+        throw new AppError("not_found", "You are no longer in the waiting room. Try joining again.");
+      }
+      await lobby.touch(row.id, {
+        userId: viewer.id,
+        displayName: viewer.isAnonymous ? input.displayName : viewer.name,
+        isGuest: viewer.isAnonymous,
+        since: Date.now(),
+      });
+      return { admitted: false };
+    });
+
+    app.delete<CodeParams>("/meetings/:code/lobby/me", async (request) => {
+      const viewer = requireUser(request);
+      const row = await loadMeeting(request);
+      await lobby.leave(row.id, viewer.id);
+      return { ok: true };
+    });
+
+    app.get<CodeParams>("/meetings/:code/lobby", async (request) => {
+      const viewer = requireUser(request);
+      const row = await loadMeeting(request);
+      await requireHost(row, viewer);
+      return { waiting: await lobby.list(row.id) };
+    });
+
+    app.post<{ Params: { code: string; userId: string } }>("/meetings/:code/lobby/:userId/:decision", async (request) => {
+      const viewer = requireUser(request);
+      const row = await loadMeeting(request);
+      await requireHost(row, viewer);
+      const { decision } = parse(z.object({ decision: z.enum(["admit", "deny"]) }), request.params);
+      if (decision === "admit") {
+        await lobby.admit(row.id, request.params.userId);
+      } else {
+        await lobby.deny(row.id, request.params.userId);
+      }
+      return { ok: true };
+    });
+
+    // ----- Host controls ------------------------------------------------------------------------------
+
+    app.patch<CodeParams>("/meetings/:code/settings", async (request) => {
+      const viewer = requireUser(request);
+      const row = await loadMeeting(request);
+      await requireHost(row, viewer);
+      const input = parse(UpdateMeetingSettingsInput, request.body);
+      const current = settingsOf(row);
+      const next = { ...current };
+      if (input.waitingRoom !== undefined) next.waitingRoom = input.waitingRoom;
+      if (input.locked !== undefined) next.locked = input.locked;
+      if (input.screenShare !== undefined) next.screenShare = input.screenShare;
+      if (input.allowUnmute !== undefined) next.allowUnmute = input.allowUnmute;
+      if (input.allowChat !== undefined) next.allowChat = input.allowChat;
+      if (input.passcode !== undefined) {
+        next.passcodeHash = input.passcode === null ? null : await hashPasscode(input.passcode);
+        await lobby.resetPasscodePasses(row.id);
+      }
+      await saveSettings(db, row.id, next);
+      await moderation.applySettingsToRoom({ ...row, settings: next }, next);
+      return { settings: publicSettings(next) };
+    });
+
+    app.post<TargetParams>("/meetings/:code/participants/:identity", async (request) => {
+      const viewer = requireUser(request);
+      const row = await loadMeeting(request);
+      const role = await requireHost(row, viewer);
+      const action = parse(HostAction, request.body);
+      if (request.params.identity === viewer.id && action.action !== "lower-hand" && action.action !== "mute") {
+        throw new AppError("bad_request", "Use your own controls for that.");
+      }
+      await moderation.act(row, role, request.params.identity, action);
+      return { ok: true };
+    });
+
+    app.post<CodeParams>("/meetings/:code/hand", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (request) => {
+      const viewer = requireUser(request);
+      const row = await loadMeeting(request);
+      const { raised } = parse(HandInput, request.body);
+      await moderation.setHand(row, viewer.id, raised);
+      return { ok: true };
+    });
+
+    app.post<CodeParams>("/meetings/:code/end", async (request) => {
+      const viewer = requireUser(request);
+      const row = await loadMeeting(request);
+      const role = await roleFor(db, row, viewer);
+      if (role !== "host") {
+        throw new AppError("forbidden", "Only the host can end the meeting for everyone.");
+      }
+      await moderation.endForAll(row);
+      return { ok: true };
+    });
   };
 }

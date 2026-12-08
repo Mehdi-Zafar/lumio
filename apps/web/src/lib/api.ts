@@ -4,12 +4,23 @@ import { ApiErrorBody, type ErrorCode } from "@lumio/shared";
 export class ApiError extends Error {
   readonly code: ErrorCode | "network";
   readonly status: number;
+  /** Machine-readable extra information, e.g. `{ reason: "passcode_required" }`. */
+  readonly details: unknown;
 
-  constructor(code: ErrorCode | "network", message: string, status: number) {
+  constructor(code: ErrorCode | "network", message: string, status: number, details?: unknown) {
     super(message);
     this.name = "ApiError";
     this.code = code;
     this.status = status;
+    this.details = details;
+  }
+
+  /** The `reason` field of `details`, if any. */
+  get reason(): string | undefined {
+    const details = this.details;
+    return typeof details === "object" && details !== null && "reason" in details && typeof details.reason === "string"
+      ? details.reason
+      : undefined;
   }
 }
 
@@ -38,7 +49,7 @@ export async function api<T>(path: string, options: Options = {}): Promise<T> {
   if (!response.ok) {
     const parsed = ApiErrorBody.safeParse(data);
     if (parsed.success) {
-      throw new ApiError(parsed.data.error.code, parsed.data.error.message, response.status);
+      throw new ApiError(parsed.data.error.code, parsed.data.error.message, response.status, parsed.data.error.details);
     }
     throw new ApiError("internal", "Something went wrong. Please try again.", response.status);
   }

@@ -128,3 +128,18 @@ export const meetingParticipant = pgTable(
     index("participant_user_idx").on(table.userId),
   ],
 );
+
+/** People the host promoted to co-host; kept so the role survives a rejoin. */
+export const meetingCohost = pgTable(
+  "meeting_cohost",
+  {
+    meetingId: text()
+      .notNull()
+      .references(() => meeting.id, { onDelete: "cascade" }),
+    userId: text()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (table) => [uniqueIndex("cohost_meeting_user_idx").on(table.meetingId, table.userId)],
+);

@@ -67,3 +67,45 @@ when the browser lacks support.
 
 **D16. Grid tiles are sized by a best-fit search.** `fitGrid` tries every column count and keeps the one with the
 largest 16:9 tiles for the stage's measured size, so the same grid works on a phone in portrait and on ultrawide.
+
+## Phase 2
+
+**D17. One app WebSocket per tab for server events.** `/ws` is authenticated by the session cookie, checks the
+`Origin`, and carries only server pushes plus subscribe/unsubscribe. Topics are `user:<id>` (subscribed
+automatically) and `meeting:<id>:hosts` (the server authorizes hosts and co-hosts only). Fan-out uses Redis pub/sub
+(`rt:` prefix), so it works with several API instances. In-call events between participants (reactions,
+annotations) use LiveKit data channels instead, so they need no API round trip.
+
+**D18. The waiting room lives in Redis.** It is a sorted set of last-seen times plus a hash of names per meeting.
+Waiting browsers send a heartbeat every 10 s, and entries older than 45 s drop off the host's list, so a closed tab
+does not linger. Admitted, removed and passed-passcode sets expire after 12 h. A heartbeat only refreshes an entry
+that `/join` created, so the removed, locked and passcode checks cannot be skipped. Admission is pushed over the
+socket, and the heartbeat reply is a fallback in case the push is missed. A failed passcode counts against a limit
+of 5 per 15 minutes per user.
+
+**D19. Host controls are enforced by the media server, not the UI.** Each participant's role is in server-set
+metadata, and what they may publish is in LiveKit `canPublishSources`, which is updated atomically with
+`updateParticipant`. When a setting removes a source (unmuting off, screen share limited to hosts, "stop letting
+them unmute"), the server first mutes live tracks from that source and then changes the permission. With LiveKit
+1.13, a mute sent after the permission change never reached the client (seen in e2e). A host-muted screen share is
+then stopped by the client so viewers do not see a frozen frame. The UI explains every server action with a toast.
+
+**D20. API rate limits are per user and run after authentication.** `@fastify/rate-limit` uses the `preHandler`
+hook and keys on the user id (falling back to the IP). This keeps people behind one NAT, and the e2e browsers,
+from sharing a budget. Better Auth's per-IP sign-up and sign-in limits scale with `AUTH_RATE_LIMIT_SCALE`, which is
+1 in production and 20 in `.env.example` for local and CI runs.
+
+**D21. A meeting is never left without a host.** When the last host or co-host leaves (the `participant_left`
+webhook), the person who has been in the call longest becomes co-host. The UI does not offer to make a guest
+co-host, though automatic promotion may pick one so the meeting stays manageable.
+
+**D22. Annotations are ephemeral and resolution-independent.** Strokes are sent as points normalized to the
+shared video's content rectangle, so they line up at any tile size or letterbox. They are sent about every 50 ms
+while drawing and fade after 6 s. Nothing is stored. Anyone can annotate a share, and each person can clear their
+own strokes.
+
+**D23. Who is on the main stage.** Priority is: a pin, then the newest screen share, then the loudest remote
+speaker, then the previous main tile (sticky during silence), then the first remote person. Your own tile is never
+kept just because you were alone when the call started. "Auto" uses a grid for one or two people and the speaker
+layout for groups or when someone shares. Grids paginate rather than shrink tiles below about 220 px (150 px on
+phones).

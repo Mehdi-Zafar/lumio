@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from "node:crypto";
-import { meeting, meetingParticipant, user, type Database } from "@lumio/db";
+import { meeting, meetingCohost, meetingParticipant, user, type Database } from "@lumio/db";
 import { AppError, generateMeetingCode, MeetingSettings, type ParticipantRole } from "@lumio/shared";
 import { and, eq, isNull, lte } from "drizzle-orm";
 import type { SessionUser } from "../http";
@@ -37,16 +37,41 @@ export async function findMeetingByCode(db: Database, code: string): Promise<Mee
   return row;
 }
 
+export async function findMeetingById(db: Database, id: string): Promise<MeetingRow | null> {
+  const rows = await db.select().from(meeting).where(eq(meeting.id, id)).limit(1);
+  return rows[0] ?? null;
+}
+
 export async function hostNameOf(db: Database, row: MeetingRow): Promise<string> {
   const rows = await db.select({ name: user.name }).from(user).where(eq(user.id, row.hostId)).limit(1);
   return rows[0]?.name ?? "Host";
 }
 
-export function roleFor(row: MeetingRow, viewer: SessionUser): ParticipantRole {
+export async function roleFor(db: Database, row: MeetingRow, viewer: SessionUser): Promise<ParticipantRole> {
   if (row.hostId === viewer.id) {
     return "host";
   }
+  const cohost = await db
+    .select({ userId: meetingCohost.userId })
+    .from(meetingCohost)
+    .where(and(eq(meetingCohost.meetingId, row.id), eq(meetingCohost.userId, viewer.id)))
+    .limit(1);
+  if (cohost.length > 0) {
+    return "cohost";
+  }
   return viewer.isAnonymous ? "guest" : "participant";
+}
+
+export async function setCohost(db: Database, meetingId: string, userId: string, cohost: boolean): Promise<void> {
+  if (cohost) {
+    await db.insert(meetingCohost).values({ meetingId, userId }).onConflictDoNothing();
+    return;
+  }
+  await db.delete(meetingCohost).where(and(eq(meetingCohost.meetingId, meetingId), eq(meetingCohost.userId, userId)));
+}
+
+export async function saveSettings(db: Database, meetingId: string, settings: MeetingSettings): Promise<void> {
+  await db.update(meeting).set({ settings }).where(eq(meeting.id, meetingId));
 }
 
 /** Records a join session and gives guests the display name they chose. */

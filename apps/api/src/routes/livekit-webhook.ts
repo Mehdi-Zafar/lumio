@@ -1,9 +1,10 @@
 import type { FastifyPluginAsync } from "fastify";
 import type { LiveKit } from "../livekit";
-import { markParticipantLeft, markRoomFinished, markRoomStarted } from "../services/meetings";
+import type { Moderation } from "../services/moderation";
+import { findMeetingById, markParticipantLeft, markRoomFinished, markRoomStarted } from "../services/meetings";
 
 /** Receives signed LiveKit webhooks (room and participant lifecycle) and keeps meeting history current. */
-export function livekitWebhookRoutes(livekit: LiveKit): FastifyPluginAsync {
+export function livekitWebhookRoutes(livekit: LiveKit, moderation: Moderation): FastifyPluginAsync {
   return async (app) => {
     const { db } = app.deps;
     app.addContentTypeParser("application/webhook+json", { parseAs: "string" }, (_request, body, done) =>
@@ -32,6 +33,13 @@ export function livekitWebhookRoutes(livekit: LiveKit): FastifyPluginAsync {
           if (event.participant?.identity) {
             const connectedAt = new Date(Number(event.participant.joinedAtMs));
             await markParticipantLeft(db, roomName, event.participant.identity, connectedAt);
+            const row = await findMeetingById(db, roomName);
+            if (row) {
+              const promoted = await moderation.handleDeparture(row, event.participant.identity);
+              if (promoted) {
+                request.log.info({ room: roomName }, "promoted a co-host after the hosts left");
+              }
+            }
           }
           break;
         default:

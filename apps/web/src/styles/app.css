@@ -24,6 +24,40 @@
   animation: lumio-pop var(--dur) var(--ease);
 }
 
+.lumio-float {
+  animation: lumio-float 4s var(--ease) forwards;
+}
+@keyframes lumio-float {
+  0% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.8);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-48px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lumio-float {
+    animation: lumio-fade-out 4s linear forwards;
+  }
+}
+@keyframes lumio-fade-out {
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
 @keyframes lumio-fade {
   from {
     opacity: 0;

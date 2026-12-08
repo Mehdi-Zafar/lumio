@@ -1,8 +1,13 @@
 import { isTrackReference, useIsMuted, useIsSpeaking, VideoTrack, type TrackReferenceOrPlaceholder } from "@livekit/components-react";
 import { Avatar, Chip, cn, tileColorClass } from "@lumio/ui";
 import { Track } from "livekit-client";
-import { MicOff } from "lucide-react";
+import { Hand, MicOff, MonitorUp, Pin, PinOff } from "lucide-react";
 import type { CSSProperties } from "react";
+import { AnnotationLayer } from "./AnnotationLayer";
+import { useCallUi } from "./call-store";
+import { useHandQueue } from "./use-participant-state";
+import { useReactionsFor } from "./use-reactions";
+import { trackKey } from "./use-stage";
 
 type Props = {
   trackRef: TrackReferenceOrPlaceholder;
@@ -10,28 +15,46 @@ type Props = {
   style?: CSSProperties;
   /** Size of the placeholder avatar. */
   avatarSize?: "md" | "lg" | "xl";
+  /** Compact tiles (strip) hide secondary controls. */
+  compact?: boolean;
 };
 
-export function ParticipantTile({ trackRef, className, style, avatarSize = "lg" }: Props) {
+export function ParticipantTile({ trackRef, className, style, avatarSize = "lg", compact = false }: Props) {
   const participant = trackRef.participant;
   const speaking = useIsSpeaking(participant);
   const micMuted = useIsMuted({ participant, source: Track.Source.Microphone });
+  const hands = useHandQueue();
+  const reactions = useReactionsFor(participant.identity);
+  const key = trackKey(trackRef);
+  const pinned = useCallUi((state) => state.pinned === key);
+  const togglePin = useCallUi((state) => state.togglePin);
+
   const isLocal = participant.isLocal;
-  const name = participant.name || participant.identity;
-  const label = isLocal ? "You" : name;
-  const hasVideo = isTrackReference(trackRef) && !trackRef.publication.isMuted && trackRef.publication.isSubscribed !== false;
   const isScreen = trackRef.source === Track.Source.ScreenShare;
+  const name = participant.name || participant.identity;
+  const label = isScreen ? `${isLocal ? "You are" : `${name} is`} presenting` : isLocal ? "You" : name;
+  const hasVideo = isTrackReference(trackRef) && !trackRef.publication.isMuted;
+  const handPosition = isScreen ? undefined : hands.order.get(participant.identity);
+
+  const description = [
+    label,
+    !isScreen && speaking ? "speaking" : null,
+    !isScreen && micMuted ? "muted" : null,
+    handPosition ? `hand raised, number ${handPosition} in the queue` : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   return (
     <figure
-      data-testid="participant-tile"
+      data-testid={isScreen ? "screen-tile" : "participant-tile"}
       data-identity={participant.identity}
-      data-speaking={speaking || undefined}
-      aria-label={`${label}${speaking ? ", speaking" : ""}${micMuted ? ", muted" : ""}`}
+      data-speaking={(!isScreen && speaking) || undefined}
+      aria-label={description}
       className={cn(
-        "relative m-0 grid min-h-0 min-w-0 place-items-center overflow-hidden rounded-tile transition-shadow transition-lumio",
-        tileColorClass(participant.identity),
-        speaking && "speaker-glow",
+        "group relative m-0 grid min-h-0 min-w-0 shrink-0 place-items-center overflow-hidden rounded-tile transition-shadow transition-lumio",
+        isScreen ? "bg-bg ring-1 ring-line" : tileColorClass(participant.identity),
+        !isScreen && speaking && "speaker-glow",
         className,
       )}
       style={style}
@@ -42,18 +65,54 @@ export function ParticipantTile({ trackRef, className, style, avatarSize = "lg" 
           className={cn("absolute inset-0 size-full", isScreen ? "object-contain" : "object-cover")}
           style={isLocal && !isScreen ? { transform: "scaleX(-1)" } : undefined}
         />
+      ) : isScreen ? (
+        <MonitorUp aria-hidden className="size-10 text-muted" />
       ) : (
         <Avatar name={name} label={isLocal ? "You" : undefined} size={avatarSize} />
       )}
+
+      {isScreen && isTrackReference(trackRef) && !compact ? <AnnotationLayer trackRef={trackRef} /> : null}
+
+      {handPosition ? (
+        <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-[8px] bg-accent px-2 py-1 text-13 font-semibold text-on-accent">
+          <Hand aria-hidden className="size-3.5" />
+          {handPosition}
+        </span>
+      ) : null}
+
+      <button
+        type="button"
+        onClick={() => togglePin(key)}
+        aria-label={pinned ? `Unpin ${label}` : `Pin ${label}`}
+        aria-pressed={pinned}
+        className={cn(
+          "absolute right-2 top-2 grid size-9 place-items-center rounded-[10px] bg-chip text-text transition-opacity transition-lumio",
+          pinned ? "opacity-100" : "opacity-0 focus-visible:opacity-100 group-hover:opacity-100",
+          compact && !pinned && "hidden group-hover:grid",
+        )}
+      >
+        {pinned ? <PinOff aria-hidden className="size-4" /> : <Pin aria-hidden className="size-4" />}
+      </button>
+
       <figcaption className="absolute bottom-3 left-3 max-w-[calc(100%-24px)]">
         <Chip>
-          {micMuted ? <MicOff aria-hidden className="size-3.5 shrink-0 text-danger" /> : null}
+          {!isScreen && micMuted ? <MicOff aria-hidden className="size-3.5 shrink-0 text-danger" /> : null}
           <span className="truncate">
             {label}
-            {speaking ? " · speaking" : ""}
+            {!isScreen && speaking ? " · speaking" : ""}
           </span>
         </Chip>
       </figcaption>
+
+      {reactions.length > 0 ? (
+        <div aria-hidden className="pointer-events-none absolute bottom-12 left-4 flex flex-col-reverse items-start gap-1">
+          {reactions.slice(-3).map((reaction) => (
+            <span key={reaction.id} className="lumio-float text-40 leading-none">
+              {reaction.emoji}
+            </span>
+          ))}
+        </div>
+      ) : null}
     </figure>
   );
 }

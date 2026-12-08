@@ -28,15 +28,57 @@ export const DisplayName = z
 
 export const MeetingTitle = z.string().trim().min(1, "Give the meeting a title.").max(120);
 
+export const Passcode = z
+  .string()
+  .trim()
+  .min(4, "Passcodes are at least 4 characters.")
+  .max(32, "Passcodes are at most 32 characters.");
+
 export const ParticipantRole = z.enum(["host", "cohost", "participant", "guest"]);
 export type ParticipantRole = z.infer<typeof ParticipantRole>;
 
+export function isHostRole(role: ParticipantRole | undefined | null): boolean {
+  return role === "host" || role === "cohost";
+}
+
+/** Stored meeting settings. Parsed with defaults so older rows stay valid. */
 export const MeetingSettings = z.object({
-  /** Reserved for later phases; parsed with defaults so older rows stay valid. */
   waitingRoom: z.boolean().default(false),
   locked: z.boolean().default(false),
+  /** scrypt hash of the passcode; never sent to clients. */
+  passcodeHash: z.string().nullable().default(null),
+  /** Who may share their screen. */
+  screenShare: z.enum(["everyone", "hosts"]).default("everyone"),
+  /** When false, participants stay muted unless a host allows them to speak. */
+  allowUnmute: z.boolean().default(true),
+  /** Meeting chat on/off (Phase 3). */
+  allowChat: z.boolean().default(true),
 });
 export type MeetingSettings = z.infer<typeof MeetingSettings>;
+
+/** Settings as clients see them (no hash). */
+export const PublicMeetingSettings = MeetingSettings.omit({ passcodeHash: true }).extend({
+  hasPasscode: z.boolean(),
+});
+export type PublicMeetingSettings = z.infer<typeof PublicMeetingSettings>;
+
+export function publicSettings(settings: MeetingSettings): PublicMeetingSettings {
+  const { passcodeHash, ...rest } = settings;
+  return { ...rest, hasPasscode: passcodeHash !== null };
+}
+
+export const UpdateMeetingSettingsInput = z
+  .object({
+    waitingRoom: z.boolean(),
+    locked: z.boolean(),
+    /** A new passcode, or null to remove it. */
+    passcode: Passcode.nullable(),
+    screenShare: z.enum(["everyone", "hosts"]),
+    allowUnmute: z.boolean(),
+    allowChat: z.boolean(),
+  })
+  .partial();
+export type UpdateMeetingSettingsInput = z.infer<typeof UpdateMeetingSettingsInput>;
 
 export const CreateMeetingInput = z.object({
   title: MeetingTitle.optional(),
@@ -51,16 +93,21 @@ export const MeetingSummary = z.object({
   status: z.enum(["open", "live", "ended"]),
   /** Names of people currently in the call (from the media server), for "Sara and 2 others are here". */
   present: z.array(z.string()),
+  /** The viewer's role if they joined now. */
+  viewerRole: ParticipantRole.nullable(),
   isHost: z.boolean(),
+  settings: PublicMeetingSettings,
 });
 export type MeetingSummary = z.infer<typeof MeetingSummary>;
 
 export const JoinInput = z.object({
   displayName: DisplayName,
+  passcode: z.string().max(64).optional(),
 });
 export type JoinInput = z.infer<typeof JoinInput>;
 
 export const JoinResponse = z.object({
+  status: z.literal("joined"),
   /** Short-lived LiveKit access token, minted by the API. */
   token: z.string(),
   /** Public LiveKit WebSocket URL the browser connects to. */
@@ -71,10 +118,20 @@ export const JoinResponse = z.object({
 });
 export type JoinResponse = z.infer<typeof JoinResponse>;
 
+export const WaitingResponse = z.object({
+  status: z.literal("waiting"),
+  meeting: z.object({ id: z.string(), code: z.string(), title: z.string() }),
+});
+export type WaitingResponse = z.infer<typeof WaitingResponse>;
+
+export type JoinResult = JoinResponse | WaitingResponse;
+
 /** Participant metadata stored on the LiveKit participant (set by the server only). */
 export const ParticipantMetadata = z.object({
   role: ParticipantRole,
   userId: z.string(),
+  /** Host allowed this participant to speak while "allowUnmute" is off. */
+  canSpeak: z.boolean().optional(),
 });
 export type ParticipantMetadata = z.infer<typeof ParticipantMetadata>;
 
@@ -89,6 +146,28 @@ export function parseParticipantMetadata(raw: string | undefined): ParticipantMe
     return null;
   }
 }
+
+/** LiveKit participant attribute holding the time a hand was raised (ms since epoch), set by the server. */
+export const HAND_ATTRIBUTE = "lumio.hand";
+
+export const WaitingParticipant = z.object({
+  userId: z.string(),
+  displayName: z.string(),
+  isGuest: z.boolean(),
+  since: z.number(),
+});
+export type WaitingParticipant = z.infer<typeof WaitingParticipant>;
+
+export const HostAction = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("mute"), kind: z.enum(["audio", "video", "screen"]) }),
+  z.object({ action: z.literal("remove") }),
+  z.object({ action: z.literal("set-role"), role: z.enum(["cohost", "participant"]) }),
+  z.object({ action: z.literal("allow-speak"), allowed: z.boolean() }),
+  z.object({ action: z.literal("lower-hand") }),
+]);
+export type HostAction = z.infer<typeof HostAction>;
+
+export const HandInput = z.object({ raised: z.boolean() });
 
 /** "Sara, Bilal and 2 others are already here." */
 export function describePresent(names: readonly string[]): string {

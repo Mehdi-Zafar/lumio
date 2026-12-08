@@ -1,4 +1,4 @@
-import { MeetingCode, type JoinResponse, type MeetingSummary } from "@lumio/shared";
+import { isHostRole, MeetingCode, type JoinResponse, type JoinResult, type MeetingSummary, type WaitingResponse } from "@lumio/shared";
 import { Spinner } from "@lumio/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, notFound } from "@tanstack/react-router";
@@ -7,8 +7,10 @@ import { CallEnded } from "@/features/call/CallEnded";
 import { CallScreen } from "@/features/call/CallScreen";
 import type { CallEnd } from "@/features/call/use-call-room";
 import { PreJoin, type JoinChoices } from "@/features/prejoin/PreJoin";
+import { WaitingRoom } from "@/features/prejoin/WaitingRoom";
 import { api, ApiError } from "@/lib/api";
 import { authClient, isGuest } from "@/lib/auth-client";
+import { realtime } from "@/lib/realtime";
 import { RouteError } from "./__root";
 
 export const Route = createFileRoute("/m/$code")({
@@ -22,18 +24,27 @@ export const Route = createFileRoute("/m/$code")({
 
 type Stage =
   | { kind: "prejoin" }
+  | { kind: "waiting"; meeting: WaitingResponse["meeting"]; choices: JoinChoices }
   | { kind: "call"; join: JoinResponse; choices: JoinChoices; attempt: number }
   | { kind: "ended"; end: CallEnd };
 
 const GUEST_NAME_KEY = "lumio.guestName";
 
+function stopTracks(choices: JoinChoices | null | undefined): void {
+  choices?.audioTrack?.stop();
+  choices?.videoTrack?.stop();
+}
+
 function MeetingPage() {
   const { code } = Route.useParams();
   const session = authClient.useSession();
   const [stage, setStage] = useState<Stage>({ kind: "prejoin" });
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
   const attempts = useRef(0);
   const askName = !session.data || isGuest(session.data);
-  const pendingChoices = useRef<JoinChoices | null>(null);
+  /** Preview tracks owned by this page until the call takes them; stopped if the user walks away. */
+  const heldChoices = useRef<JoinChoices | null>(null);
 
   const summary = useQuery({
     queryKey: ["meeting", code],
@@ -49,35 +60,48 @@ function MeetingPage() {
         if (result.error) {
           throw new ApiError("unauthorized", result.error.message ?? "Could not join as a guest.", 401);
         }
+        // The realtime socket authenticates with the session cookie, which only exists from now on.
+        realtime.restart();
       }
-      const response = await api<JoinResponse>(`/meetings/${code}/join`, {
+      const response = await api<JoinResult>(`/meetings/${code}/join`, {
         method: "POST",
-        body: { displayName: choices.displayName },
+        body: { displayName: choices.displayName, ...(choices.passcode ? { passcode: choices.passcode } : {}) },
       });
       return { response, choices };
     },
     onSuccess: ({ response, choices }) => {
-      if (askName) {
-        localStorage.setItem(GUEST_NAME_KEY, choices.displayName);
+      setNotice(null);
+      if (response.status === "waiting") {
+        setStage({ kind: "waiting", meeting: response.meeting, choices });
+        return;
       }
       attempts.current += 1;
-      pendingChoices.current = null;
+      heldChoices.current = null;
       setStage({ kind: "call", join: response, choices, attempt: attempts.current });
+    },
+    onError: (_error, choices) => {
+      // The preview tracks were handed over for the call; release them and let the pre-join start fresh ones.
+      stopTracks(choices);
+      heldChoices.current = null;
+      setStage({ kind: "prejoin" });
+      setFailedAttempts((count) => count + 1);
     },
   });
 
-  // Preview tracks belong to this page until the call takes them; stop them if the user walks away.
-  useEffect(
-    () => () => {
-      pendingChoices.current?.audioTrack?.stop();
-      pendingChoices.current?.videoTrack?.stop();
-    },
-    [],
-  );
+  useEffect(() => () => stopTracks(heldChoices.current), []);
 
   const onEnd = useCallback((end: CallEnd) => setStage({ kind: "ended", end }), []);
 
-  if (summary.isPending || session.isPending) {
+  const backToPreJoin = useCallback((message: string | null) => {
+    stopTracks(heldChoices.current);
+    heldChoices.current = null;
+    setNotice(message);
+    setStage({ kind: "prejoin" });
+  }, []);
+
+  // Signing in as a guest refetches the session; only the very first load shows the loader, so the
+  // pre-join form (and what was typed into it) stays mounted.
+  if (summary.isPending || (session.isPending && join.isIdle)) {
     return (
       <main className="grid min-h-dvh place-items-center" role="status">
         <span className="flex items-center gap-3 text-16 text-muted">
@@ -99,15 +123,40 @@ function MeetingPage() {
   if (stage.kind === "ended") {
     return <CallEnded end={stage.end} title={summary.data.title} onRejoin={() => setStage({ kind: "prejoin" })} />;
   }
+  if (stage.kind === "waiting") {
+    return (
+      <WaitingRoom
+        code={code}
+        meetingId={stage.meeting.id}
+        title={stage.meeting.title}
+        choices={stage.choices}
+        onAdmitted={() => join.mutate(stage.choices)}
+        onDenied={() => backToPreJoin("The host did not let you in.")}
+        onLost={(message) => backToPreJoin(message)}
+        onCancel={() => backToPreJoin(null)}
+      />
+    );
+  }
+
+  const error = join.error instanceof ApiError ? join.error : join.error ? new ApiError("internal", join.error.message, 500) : null;
+  const passcodeProblem = error?.reason === "passcode_required" || error?.reason === "passcode_wrong";
+  const needsPasscode = passcodeProblem || (summary.data.settings.hasPasscode && !isHostRole(summary.data.viewerRole));
+
   return (
     <PreJoin
       summary={summary.data}
       askName={askName}
       defaultName={defaultName}
       joining={join.isPending}
-      error={join.error instanceof Error ? join.error.message : null}
+      error={passcodeProblem ? null : (error?.message ?? notice)}
+      needsPasscode={needsPasscode}
+      passcodeError={passcodeProblem ? error?.message : undefined}
+      failedAttempts={failedAttempts}
       onJoin={(choices) => {
-        pendingChoices.current = choices;
+        if (askName) {
+          localStorage.setItem(GUEST_NAME_KEY, choices.displayName);
+        }
+        heldChoices.current = choices;
         join.mutate(choices);
       }}
     />

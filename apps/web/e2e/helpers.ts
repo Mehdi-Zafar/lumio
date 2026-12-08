@@ -52,3 +52,56 @@ export async function expectVideoFlowing(page: Page, name: string): Promise<void
   const before = await decodedFrames(page, name);
   await expect.poll(() => decodedFrames(page, name), { timeout: 10_000 }).toBeGreaterThan(before + 10);
 }
+
+export async function newMediaPage(browser: Browser): Promise<Page> {
+  const context = await browser.newContext({ permissions: ["camera", "microphone"] });
+  return context.newPage();
+}
+
+/** Signs up a second account in a fresh browser context and joins the meeting. */
+export async function joinAsMember(browser: Browser, code: string, name: string): Promise<Page> {
+  const page = await newMediaPage(browser);
+  await signUp(page, name);
+  await page.goto(`/m/${code}`);
+  await joinFromPreJoin(page);
+  return page;
+}
+
+/** Opens the dock's More menu and picks an item. */
+export async function moreMenu(page: Page, item: string | RegExp): Promise<void> {
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: item }).or(page.getByRole("menuitemradio", { name: item })).or(page.getByRole("menuitemcheckbox", { name: item })).first().click();
+}
+
+export async function openPeople(page: Page) {
+  const panel = page.getByRole("complementary", { name: "People" });
+  if (!(await panel.isVisible())) {
+    await moreMenu(page, "People");
+  }
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+/** Runs a host action from the People panel's per-person menu. */
+export async function hostAction(page: Page, person: string, action: string | RegExp): Promise<void> {
+  const panel = await openPeople(page);
+  await panel.getByRole("button", { name: `Actions for ${person}` }).click();
+  await page.getByRole("menuitem", { name: action }).click();
+}
+
+/** Opens the host's meeting settings dialog. */
+export async function meetingSettings(page: Page) {
+  await moreMenu(page, "Meeting settings");
+  const dialog = page.getByRole("dialog", { name: "Meeting settings" });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+export async function setSwitch(page: Page, label: string, on: boolean): Promise<void> {
+  const dialog = page.getByRole("dialog", { name: "Meeting settings" });
+  const control = dialog.getByRole("switch", { name: label });
+  if ((await control.getAttribute("aria-checked")) !== String(on)) {
+    await control.click();
+  }
+  await expect(control).toHaveAttribute("aria-checked", String(on));
+}

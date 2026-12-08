@@ -30,6 +30,11 @@ const ConfigSchema = z.object({
   LIVEKIT_API_SECRET: z.string().min(32),
   /** Lifetime of a LiveKit join token. LiveKit refreshes tokens for connected clients itself. */
   LIVEKIT_TOKEN_TTL: z.string().default("10m"),
+  /**
+   * Multiplies the per-IP sign-up and sign-in limits. Keep 1 in production; end-to-end runs create many
+   * accounts and guests from one IP and use a higher value.
+   */
+  AUTH_RATE_LIMIT_SCALE: z.coerce.number().int().min(1).max(1000).default(1),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;

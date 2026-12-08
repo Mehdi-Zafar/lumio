@@ -1,4 +1,6 @@
 import rateLimit from "@fastify/rate-limit";
+import websocket from "@fastify/websocket";
+import { isHostRole } from "@lumio/shared";
 import { createDb } from "@lumio/db";
 import { fromNodeHeaders } from "better-auth/node";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -12,6 +14,11 @@ import { healthRoutes } from "./routes/health";
 import { livekitWebhookRoutes } from "./routes/livekit-webhook";
 import { meetingRoutes } from "./routes/meetings";
 import { networkRoutes } from "./routes/network";
+import { wsRoutes } from "./routes/ws";
+import { RealtimeHub } from "./realtime/hub";
+import { createLobby, type Lobby } from "./services/lobby";
+import { findMeetingById, roleFor } from "./services/meetings";
+import { createModeration, type Moderation } from "./services/moderation";
 
 export type AppDeps = {
   config: Config;
@@ -20,6 +27,9 @@ export type AppDeps = {
   redis: Redis;
   auth: Auth;
   livekit: LiveKit;
+  hub: RealtimeHub;
+  lobby: Lobby;
+  moderation: Moderation;
 };
 
 declare module "fastify" {
@@ -49,11 +59,22 @@ export async function buildServer(config: Config): Promise<FastifyInstance> {
   redis.on("error", (error: Error) => app.log.warn({ err: error.message }, "redis error"));
   const auth = createAuth(config, database.db, redis);
   const livekit = createLiveKit(config);
+  const hub = new RealtimeHub(redis, redis.duplicate(), app.log);
+  const lobby = createLobby(redis, hub);
+  const moderation = createModeration(database.db, livekit, lobby);
 
-  app.decorate("deps", { config, db: database.db, sql: database.sql, redis, auth, livekit });
+  // Only a meeting's hosts and co-hosts hear about its waiting room.
+  hub.authorize("meeting:", async (user, topic) => {
+    const match = /^meeting:([^:]+):hosts$/.exec(topic);
+    const row = match?.[1] ? await findMeetingById(database.db, match[1]) : null;
+    return row ? isHostRole(await roleFor(database.db, row, user)) : false;
+  });
+
+  app.decorate("deps", { config, db: database.db, sql: database.sql, redis, auth, livekit, hub, lobby, moderation });
   app.decorateRequest("sessionUser", null);
 
   app.addHook("onClose", async () => {
+    await hub.close();
     await database.close();
     redis.disconnect();
   });
@@ -67,6 +88,9 @@ export async function buildServer(config: Config): Promise<FastifyInstance> {
     redis,
     nameSpace: "rl:",
     skipOnError: true,
+    // Runs after the session hook so limits apply per signed-in user, falling back to the client IP.
+    hook: "preHandler",
+    keyGenerator: (request) => (request.sessionUser ? `u:${request.sessionUser.id}` : `ip:${request.ip || "unknown"}`),
   });
 
   // Resolve the session cookie once per API request (auth routes handle their own).
@@ -86,10 +110,12 @@ export async function buildServer(config: Config): Promise<FastifyInstance> {
     }
   });
 
+  await app.register(websocket, { options: { maxPayload: 64 * 1024 } });
+  await app.register(wsRoutes(hub));
   await app.register(healthRoutes, { prefix: "/api" });
   await app.register(authRoutes(auth), { prefix: "/api" });
-  await app.register(livekitWebhookRoutes(livekit), { prefix: "/api" });
-  await app.register(meetingRoutes(livekit), { prefix: "/api" });
+  await app.register(livekitWebhookRoutes(livekit, moderation), { prefix: "/api" });
+  await app.register(meetingRoutes(livekit, lobby, moderation), { prefix: "/api" });
   await app.register(networkRoutes, { prefix: "/api" });
 
   app.get("/api/config", async () => ({ googleSignIn: googleEnabled(config) }));

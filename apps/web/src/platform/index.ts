@@ -1,3 +1,5 @@
+import type { ScreenShareCaptureOptions } from "livekit-client";
+
 /**
  * Everything that differs between the browser and the desktop shell goes through this interface, so
  * feature code never calls browser-only or Electron-only APIs directly. The desktop app (Phase 7)
@@ -9,6 +11,10 @@ export type Platform = {
   openExternal(url: string): void;
   /** Absolute invite link for a meeting code. */
   meetingLink(code: string): string;
+  /** Whether this device can share its screen at all (phones generally cannot). */
+  supportsScreenShare(): boolean;
+  /** Capture options for screen, window or tab sharing, including tab/system audio where offered. */
+  screenShareOptions(): ScreenShareCaptureOptions;
 };
 
 const webPlatform: Platform = {
@@ -21,6 +27,19 @@ const webPlatform: Platform = {
   },
   meetingLink(code) {
     return `${window.location.origin}/m/${code}`;
+  },
+  supportsScreenShare() {
+    return typeof navigator.mediaDevices?.getDisplayMedia === "function";
+  },
+  screenShareOptions() {
+    return {
+      audio: true,
+      selfBrowserSurface: "exclude",
+      surfaceSwitching: "include",
+      systemAudio: "include",
+      video: { displaySurface: "monitor" },
+      contentHint: "detail",
+    };
   },
 };
 

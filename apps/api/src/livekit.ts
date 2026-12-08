@@ -1,20 +1,29 @@
-import type { ParticipantMetadata, ParticipantRole } from "@lumio/shared";
-import { AccessToken, RoomServiceClient, WebhookReceiver, type VideoGrant } from "livekit-server-sdk";
+import { parseParticipantMetadata, type ParticipantMetadata } from "@lumio/shared";
+import {
+  AccessToken,
+  RoomServiceClient,
+  WebhookReceiver,
+  type ParticipantInfo,
+  type ParticipantPermission,
+  type TrackSource,
+  type VideoGrant,
+} from "livekit-server-sdk";
 import type { Config } from "./config";
 
 export type LiveKit = ReturnType<typeof createLiveKit>;
 
-/** Grants per role. Least privilege: guests and participants cannot administer the room. */
-export function grantsFor(_role: ParticipantRole, room: string): VideoGrant {
-  // Host powers (mute others, remove, admit) are exercised through API routes that check the role,
-  // never through room-admin grants in a browser token.
+/**
+ * Least-privilege grant for a browser token. Host powers (mute others, remove, admit) go through API routes
+ * that check the role; the token never carries room-admin rights, and clients cannot edit their own metadata.
+ */
+export function grantFor(room: string, sources: TrackSource[]): VideoGrant {
   return {
     room,
     roomJoin: true,
     canSubscribe: true,
     canPublish: true,
+    canPublishSources: sources,
     canPublishData: true,
-    // Names and metadata are owned by the server, so a client cannot promote itself.
     canUpdateOwnMetadata: false,
     roomAdmin: false,
     roomRecord: false,
@@ -31,6 +40,7 @@ export function createLiveKit(config: Config) {
     identity: string;
     name: string;
     metadata: ParticipantMetadata;
+    sources: TrackSource[];
   }): Promise<string> {
     const token = new AccessToken(config.LIVEKIT_API_KEY, config.LIVEKIT_API_SECRET, {
       identity: input.identity,
@@ -38,19 +48,53 @@ export function createLiveKit(config: Config) {
       metadata: JSON.stringify(input.metadata),
       ttl: config.LIVEKIT_TOKEN_TTL,
     });
-    token.addGrant(grantsFor(input.metadata.role, input.room));
+    token.addGrant(grantFor(input.room, input.sources));
     return token.toJwt();
   }
 
-  /** Names of participants currently connected to a room; empty when the room does not exist yet. */
-  async function presentNames(room: string): Promise<string[]> {
+  /** Participants connected to a room; empty when the room does not exist yet. */
+  async function participants(room: string): Promise<ParticipantInfo[]> {
     try {
-      const participants = await rooms.listParticipants(room);
-      return participants.map((participant) => participant.name || participant.identity);
+      return await rooms.listParticipants(room);
     } catch {
       return [];
     }
   }
 
-  return { rooms, webhooks, mintToken, presentNames, publicUrl: config.LIVEKIT_PUBLIC_URL };
+  async function presentNames(room: string): Promise<string[]> {
+    const list = await participants(room);
+    return list.map((participant) => participant.name || participant.identity);
+  }
+
+  async function findParticipant(room: string, identity: string): Promise<ParticipantInfo | null> {
+    try {
+      return await rooms.getParticipant(room, identity);
+    } catch {
+      return null;
+    }
+  }
+
+  async function updateParticipant(
+    room: string,
+    identity: string,
+    update: { metadata?: ParticipantMetadata; permission?: Partial<ParticipantPermission>; attributes?: Record<string, string> },
+  ): Promise<void> {
+    await rooms.updateParticipant(room, identity, {
+      ...(update.metadata ? { metadata: JSON.stringify(update.metadata) } : {}),
+      ...(update.permission ? { permission: update.permission } : {}),
+      ...(update.attributes ? { attributes: update.attributes } : {}),
+    });
+  }
+
+  return {
+    rooms,
+    webhooks,
+    mintToken,
+    participants,
+    presentNames,
+    findParticipant,
+    updateParticipant,
+    metadataOf: (info: ParticipantInfo) => parseParticipantMetadata(info.metadata),
+    publicUrl: config.LIVEKIT_PUBLIC_URL,
+  };
 }

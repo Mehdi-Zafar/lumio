@@ -62,11 +62,11 @@ export function createAuth(config: Config, db: Database, redis: Redis) {
       enabled: config.NODE_ENV !== "test",
       storage: "secondary-storage",
       window: 60,
-      max: 60,
+      max: 60 * config.AUTH_RATE_LIMIT_SCALE,
       customRules: {
-        "/sign-in/email": { window: 60, max: 10 },
-        "/sign-up/email": { window: 60, max: 5 },
-        "/sign-in/anonymous": { window: 60, max: 20 },
+        "/sign-in/email": { window: 60, max: 10 * config.AUTH_RATE_LIMIT_SCALE },
+        "/sign-up/email": { window: 60, max: 5 * config.AUTH_RATE_LIMIT_SCALE },
+        "/sign-in/anonymous": { window: 60, max: 20 * config.AUTH_RATE_LIMIT_SCALE },
       },
     },
     advanced: {
