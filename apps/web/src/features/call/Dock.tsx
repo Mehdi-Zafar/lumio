@@ -5,6 +5,7 @@ import {
   Check,
   Hand,
   LayoutGrid,
+  MessageSquare,
   Mic,
   MicOff,
   MonitorUp,
@@ -204,6 +205,7 @@ function MoreMenu({
   const pushToTalk = useCallUi((state) => state.pushToTalk);
   const setPushToTalk = useCallUi((state) => state.setPushToTalk);
   const togglePanel = useCallUi((state) => state.togglePanel);
+  const chatUnread = useCallUi((state) => state.chatUnread);
   const [dialog, setDialog] = useState<"devices" | "meeting" | null>(null);
 
   async function endForAll() {
@@ -218,8 +220,19 @@ function MoreMenu({
     <>
       <DropdownMenu.Root>
         <DropdownMenu.Trigger asChild>
-          <Button size="lg" icon={<MoreHorizontal aria-hidden className="size-5" />} aria-label="More" className="shrink-0">
+          <Button
+            size="lg"
+            icon={<MoreHorizontal aria-hidden className="size-5" />}
+            aria-label="More"
+            aria-description={chatUnread > 0 ? `${chatUnread} unread chat messages` : undefined}
+            className="relative shrink-0"
+          >
             {compact ? null : "More"}
+            {chatUnread > 0 ? (
+              <span aria-hidden className="absolute -right-1 -top-1 grid min-w-5 place-items-center rounded-full bg-accent px-1 text-12 font-semibold leading-5 text-on-accent">
+                {chatUnread > 9 ? "9+" : chatUnread}
+              </span>
+            ) : null}
           </Button>
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
@@ -257,6 +270,10 @@ function MoreMenu({
               </>
             ) : null}
 
+            <DropdownMenu.Item className={itemClass} onSelect={() => togglePanel("chat")}>
+              <MessageSquare aria-hidden className="size-4" />
+              {chatUnread > 0 ? `Chat (${chatUnread} new)` : "Chat"}
+            </DropdownMenu.Item>
             <DropdownMenu.Item className={itemClass} onSelect={() => togglePanel("people")}>
               <Users aria-hidden className="size-4" />
               People

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { ClientMessage, topics, type ServerEvent } from "@lumio/shared";
 import type { FastifyInstance } from "fastify";
 import type { Redis } from "ioredis";
@@ -5,11 +6,30 @@ import type { WebSocket } from "ws";
 import type { SessionUser } from "../http";
 
 const CHANNEL_PREFIX = "rt:";
+/** Control channel: tells every API instance to drop a user's subscription to a topic. */
+const CONTROL_CHANNEL = "rtctl:revoke";
+/** Typing notices are relayed at most this often per socket and topic. */
+const TYPING_INTERVAL_MS = 2000;
 
 /** Decides whether `user` may subscribe to `topic`. Return true to allow. */
 export type TopicAuthorizer = (user: SessionUser, topic: string) => Promise<boolean>;
 
-type Connection = { socket: WebSocket; user: SessionUser; topics: Set<string>; alive: boolean };
+/** Presence callbacks for account holders' sockets (guests have no presence). */
+export type PresenceHooks = {
+  connect: (userId: string, connectionId: string) => Promise<void>;
+  disconnect: (userId: string, connectionId: string) => Promise<void>;
+  activity: (userId: string, connectionId: string, idle: boolean) => Promise<void>;
+  heartbeat: (entries: Array<{ userId: string; connectionId: string }>) => Promise<void>;
+};
+
+type Connection = {
+  id: string;
+  socket: WebSocket;
+  user: SessionUser;
+  topics: Set<string>;
+  alive: boolean;
+  typedAt: Map<string, number>;
+};
 
 /**
  * App-level realtime hub. Each WebSocket is authenticated by the session cookie and auto-subscribed to its
@@ -21,6 +41,7 @@ export class RealtimeHub {
   private readonly authorizers: Array<{ prefix: string; authorize: TopicAuthorizer }> = [];
   private readonly connections = new Set<Connection>();
   private heartbeat: NodeJS.Timeout | undefined;
+  private presence: PresenceHooks | null = null;
 
   constructor(
     private readonly publisher: Redis,
@@ -28,6 +49,10 @@ export class RealtimeHub {
     private readonly log: FastifyInstance["log"],
   ) {
     this.subscriber.on("message", (channel: string, message: string) => {
+      if (channel === CONTROL_CHANNEL) {
+        void this.onRevoke(message);
+        return;
+      }
       if (!channel.startsWith(CHANNEL_PREFIX)) {
         return;
       }
@@ -38,7 +63,17 @@ export class RealtimeHub {
         }
       }
     });
+    void this.subscriber.subscribe(CONTROL_CHANNEL);
     this.heartbeat = setInterval(() => this.sweep(), 30_000);
+  }
+
+  usePresence(hooks: PresenceHooks): void {
+    this.presence = hooks;
+  }
+
+  /** Removes `userId`'s subscription to `topic` on every instance (e.g. after leaving a conversation). */
+  async revoke(userId: string, topic: string): Promise<void> {
+    await this.publisher.publish(CONTROL_CHANNEL, JSON.stringify({ userId, topic }));
   }
 
   /** Registers an authorizer for topics starting with `prefix`. */
@@ -50,21 +85,13 @@ export class RealtimeHub {
     await this.publisher.publish(CHANNEL_PREFIX + topic, JSON.stringify(event));
   }
 
-  /** Number of open sockets for a user on this instance (used for presence later). */
-  connectionCount(userId: string): number {
-    let count = 0;
-    for (const connection of this.connections) {
-      if (connection.user.id === userId) {
-        count += 1;
-      }
-    }
-    return count;
-  }
-
   async attach(socket: WebSocket, user: SessionUser, early: Buffer[] = []): Promise<void> {
-    const connection: Connection = { socket, user, topics: new Set(), alive: true };
+    const connection: Connection = { id: randomUUID(), socket, user, topics: new Set(), alive: true, typedAt: new Map() };
     this.connections.add(connection);
     await this.subscribe(connection, topics.user(user.id));
+    if (!user.isAnonymous) {
+      await this.callPresence(() => this.presence?.connect(user.id, connection.id));
+    }
 
     socket.on("pong", () => {
       connection.alive = true;
@@ -128,6 +155,53 @@ export class RealtimeHub {
       case "unsubscribe":
         await this.unsubscribe(connection, message.topic);
         return;
+      case "typing":
+        await this.relayTyping(connection, message.topic);
+        return;
+      case "activity":
+        if (!connection.user.isAnonymous) {
+          await this.callPresence(() => this.presence?.activity(connection.user.id, connection.id, message.idle));
+        }
+        return;
+    }
+  }
+
+  /** Relays "typing" to a conversation the socket is already subscribed to (and so was authorized for). */
+  private async relayTyping(connection: Connection, topic: string): Promise<void> {
+    const match = /^conv:(.+)$/.exec(topic);
+    if (!match?.[1] || !connection.topics.has(topic)) {
+      return;
+    }
+    const now = Date.now();
+    if (now - (connection.typedAt.get(topic) ?? 0) < TYPING_INTERVAL_MS) {
+      return;
+    }
+    connection.typedAt.set(topic, now);
+    await this.publish(topic, { type: "typing", conversationId: match[1], userId: connection.user.id });
+  }
+
+  private async onRevoke(raw: string): Promise<void> {
+    let parsed: { userId?: unknown; topic?: unknown };
+    try {
+      parsed = JSON.parse(raw) as { userId?: unknown; topic?: unknown };
+    } catch {
+      return;
+    }
+    if (typeof parsed.userId !== "string" || typeof parsed.topic !== "string") {
+      return;
+    }
+    for (const connection of this.local.get(parsed.topic) ?? []) {
+      if (connection.user.id === parsed.userId) {
+        await this.unsubscribe(connection, parsed.topic);
+      }
+    }
+  }
+
+  private async callPresence(run: () => Promise<void> | undefined): Promise<void> {
+    try {
+      await run();
+    } catch (error) {
+      this.log.warn({ err: error instanceof Error ? error.message : error }, "presence update failed");
     }
   }
 
@@ -179,9 +253,13 @@ export class RealtimeHub {
     for (const topic of [...connection.topics]) {
       await this.unsubscribe(connection, topic);
     }
+    if (!connection.user.isAnonymous) {
+      await this.callPresence(() => this.presence?.disconnect(connection.user.id, connection.id));
+    }
   }
 
   private sweep(): void {
+    const live: Array<{ userId: string; connectionId: string }> = [];
     for (const connection of this.connections) {
       if (!connection.alive) {
         connection.socket.terminate();
@@ -189,6 +267,10 @@ export class RealtimeHub {
       }
       connection.alive = false;
       connection.socket.ping();
+      if (!connection.user.isAnonymous) {
+        live.push({ userId: connection.user.id, connectionId: connection.id });
+      }
     }
+    void this.callPresence(() => this.presence?.heartbeat(live));
   }
 }

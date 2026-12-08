@@ -52,7 +52,7 @@ Not verified / known gaps:
 
 ## Phase 2: Layouts, screen share, annotations, reactions, hands, host controls, waiting room — done
 
-Per the user's instruction, the build stops after this phase. Phases 3–8 are not started.
+The user paused the build after this phase to review it, then asked for Phase 3.
 
 ### Verified (run, passing)
 - `pnpm typecheck`, `pnpm lint`: clean. `pnpm test`: ui 15, shared 3, web 13, api 12 (all passing).
@@ -89,3 +89,63 @@ Decisions D17–D23 in `docs/decisions.md`. CI sets `AUTH_RATE_LIMIT_SCALE=20` f
   cannot be unplugged).
 - Dev-environment note: stopping the background `pnpm --filter @lumio/api dev` can leave the tsx child holding
   port 3001; kill the old `tsx ... src/index.ts` processes before restarting.
+
+## Phase 3: Meeting chat, DMs, channels, files, presence, ringing calls — done
+
+Built at the user's request after the Phase 2 review. The build stops here again: Phases 4–8 are not started.
+
+### Verified (run, passing)
+- `pnpm typecheck`, `pnpm lint`: clean. `pnpm test`: ui 15, shared 6, web 18, api 21 (all passing).
+  `apps/api/src/routes/chat.test.ts` (9 tests, real Postgres/Redis/S3):
+  - DMs with mentions, threads, reactions, edit and delete, and outsiders getting 404.
+  - Retried and racing sends with the same `clientId` produce one message.
+  - Paging `before`/`after`/`around`, and the send rate limit.
+  - Search only covers conversations you belong to.
+  - Public and private channels.
+  - Upload, presigned download, and the 25 MB limit.
+  - Meeting chat with "Let participants chat" off.
+  - Calls declined, missed and accepted.
+  - Do not disturb, and presence visible only to contacts.
+- `pnpm e2e --project=chromium --project=mobile`: 20 passed, 1 skipped (the mobile spec skips itself in the
+  chromium project). This includes all Phase 1–2 specs after the call side panel became Chat/People tabs. After the
+  last small UI fixes (below), the chat spec and the meeting-chat test were re-run and pass.
+  - `e2e/chat.spec.ts`, two accounts: a DM with a mention, a code block, typing indicator, thread reply, reaction and
+    PNG upload shown inline. All of it is still there after a reload. Search finds the message. The other person
+    shows offline after closing their tab. Separately, a channel created with a member appears for them with its
+    unread state, live.
+  - `e2e/calls.spec.ts`, 2–4 browsers through the real SFU:
+    - A DM call rings, is accepted, and both sides hold a call with video flowing.
+    - A declined call shows as declined. An unanswered call rings for 30 s, then shows "Missed call" on both sides,
+      with a notification and a call card in the DM.
+    - A channel call rings everyone: one person accepts, one declines, and a third joins from the call card.
+    - Meeting chat: a guest and the host chat in the call; "Let participants chat" off blocks the guest; the chat
+      is still there in Recent meetings after the call.
+- Screenshots reviewed, dark and light: DM, search, contacts, incoming call card, outgoing banner, in-call chat
+  panel, and on a phone (Pixel 7) the conversation list and a DM.
+
+### Fixes made during Phase 3 verification
+- Missed-call and "declined" toasts appeared twice. Toasts were called inside React state updaters, which run twice
+  in StrictMode. The missed-call toast also never appeared when the local ring timeout removed the card before the
+  server's update arrived. Calls seen ringing are now kept in a ref.
+- The outgoing-call banner cancelled the call on StrictMode's test unmount. Cancelling is now deferred, so a
+  remount keeps the call.
+- Sends are idempotent: a unique index on (author, `clientId`) and a lookup before insert. Before this fix, a retry
+  after a lost response posted twice (migration `0003_message_client_id`).
+- On touch screens the message toolbar used to show on every message. Now tapping a message shows its toolbar.
+  Hidden toolbars ignore taps, and the toolbar stays visible while its menu is open.
+- The in-call chat placeholder was clipped in the narrow panel; it now reads "Message everyone".
+
+Decisions D24–D32 in `docs/decisions.md`.
+
+### Known gaps (honest)
+- Calls ring only in open Lumio tabs: there is no Web Push or service worker, so a closed browser does not ring.
+  System notifications (`platform().notify`) and the app badge are wired but not verified (headless Chromium).
+- The ringtone (Web Audio) was not listened to; headless runs have no audio output.
+- "Away" after 5 minutes idle is implemented but not covered by tests.
+- Uploaded files are not scanned for malware. Only PNG, JPEG, GIF and WebP display inline; everything else is
+  downloaded as an attachment.
+- Search uses the `simple` configuration, with prefix matching and no stemming ("meeting" does not match "meet").
+- Guests can use meeting chat only while their guest session lasts. They cannot see DMs or channels.
+- There is no channel rename, archive or member removal; the UI supports join, leave and adding members.
+- On phones, a toast briefly covers part of the conversation header.
+

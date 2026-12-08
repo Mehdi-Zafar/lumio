@@ -51,7 +51,7 @@ export const MeetingSettings = z.object({
   screenShare: z.enum(["everyone", "hosts"]).default("everyone"),
   /** When false, participants stay muted unless a host allows them to speak. */
   allowUnmute: z.boolean().default(true),
-  /** Meeting chat on/off (Phase 3). */
+  /** When false, only hosts and co-hosts can post in the meeting chat. */
   allowChat: z.boolean().default(true),
 });
 export type MeetingSettings = z.infer<typeof MeetingSettings>;
@@ -115,6 +115,8 @@ export const JoinResponse = z.object({
   role: ParticipantRole,
   identity: z.string(),
   meeting: z.object({ id: z.string(), code: z.string(), title: z.string() }),
+  /** The meeting's chat conversation (persists after the call). */
+  conversationId: z.string(),
 });
 export type JoinResponse = z.infer<typeof JoinResponse>;
 

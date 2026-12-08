@@ -35,6 +35,22 @@ const ConfigSchema = z.object({
    * accounts and guests from one IP and use a higher value.
    */
   AUTH_RATE_LIMIT_SCALE: z.coerce.number().int().min(1).max(1000).default(1),
+
+  /** S3-compatible storage for chat files (SeaweedFS locally; AWS S3, R2 or MinIO in production). */
+  S3_ENDPOINT: z.string().default("http://localhost:9000"),
+  /** Endpoint browsers use for presigned download links; defaults to S3_ENDPOINT. */
+  S3_PUBLIC_ENDPOINT: z.string().optional(),
+  S3_REGION: z.string().default("us-east-1"),
+  S3_BUCKET: z.string().default("lumio"),
+  S3_ACCESS_KEY: z.string().default("lumio"),
+  S3_SECRET_KEY: z.string().default("lumio-s3-secret"),
+  S3_FORCE_PATH_STYLE: z
+    .enum(["true", "false", "1", "0"])
+    .default("true")
+    .transform((value) => value === "true" || value === "1"),
+
+  /** How long an incoming call rings before it counts as missed. */
+  CALL_RING_SECONDS: z.coerce.number().int().min(5).max(120).default(30),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;

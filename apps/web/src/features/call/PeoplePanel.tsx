@@ -2,13 +2,12 @@ import { useLocalParticipant, useParticipantInfo, useTrackMutedIndicator } from 
 import { isHostRole, type HostAction, type ParticipantRole, type WaitingParticipant } from "@lumio/shared";
 import { Avatar, Button, Chip, cn } from "@lumio/ui";
 import { Track, type Participant } from "livekit-client";
-import { Hand, MicOff, MoreVertical, X } from "lucide-react";
+import { Hand, MicOff, MoreVertical } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { useCallInfo } from "./call-context";
-import { useCallUi } from "./call-store";
 import { decideLobby, useRemoveFromLobbyCache } from "./use-lobby";
 import { canSpeakOf, roleOf, useHandQueue, useRole, useRoomParticipants } from "./use-participant-state";
 
@@ -21,9 +20,8 @@ const roleLabel: Record<ParticipantRole, string | null> = {
 
 const rank: Record<ParticipantRole, number> = { host: 0, cohost: 1, participant: 2, guest: 3 };
 
-/** Side panel (sheet on phones): waiting room, raised hands and everyone in the call. */
+/** People tab of the side panel: waiting room, raised hands and everyone in the call. */
 export function PeoplePanel({ waiting }: { waiting: WaitingParticipant[] }) {
-  const setPanel = useCallUi((state) => state.setPanel);
   const participants = useRoomParticipants();
   const { localParticipant } = useLocalParticipant();
   const myRole = useRole(localParticipant);
@@ -39,15 +37,7 @@ export function PeoplePanel({ waiting }: { waiting: WaitingParticipant[] }) {
   });
 
   return (
-    <aside
-      aria-label="People"
-      className="lumio-fade flex h-full min-h-0 w-full flex-col overflow-hidden rounded-panel border border-line bg-surface"
-    >
-      <header className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
-        <h2 className="font-display text-18 font-semibold">People ({participants.length})</h2>
-        <Button variant="ghost" size="sm" aria-label="Close people panel" icon={<X aria-hidden className="size-4" />} onClick={() => setPanel(null)} />
-      </header>
-      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-3">
         {host && waiting.length > 0 ? <WaitingSection waiting={waiting} /> : null}
         {hands.entries.length > 0 ? (
           <section aria-labelledby="hands-heading" className="flex flex-col gap-1">
@@ -69,7 +59,7 @@ export function PeoplePanel({ waiting }: { waiting: WaitingParticipant[] }) {
         ) : null}
         <section aria-labelledby="in-call-heading" className="flex flex-col gap-1">
           <h3 id="in-call-heading" className="px-2 text-12 font-semibold uppercase tracking-wide text-muted">
-            In the meeting
+            In the meeting ({participants.length})
           </h3>
           <ul className="flex flex-col" data-testid="people-list">
             {sorted.map((participant) => (
@@ -77,8 +67,7 @@ export function PeoplePanel({ waiting }: { waiting: WaitingParticipant[] }) {
             ))}
           </ul>
         </section>
-      </div>
-    </aside>
+    </div>
   );
 }
 

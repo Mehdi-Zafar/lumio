@@ -109,3 +109,57 @@ speaker, then the previous main tile (sticky during silence), then the first rem
 kept just because you were alone when the call started. "Auto" uses a grid for one or two people and the speaker
 layout for groups or when someone shares. Grids paginate rather than shrink tiles below about 220 px (150 px on
 phones).
+
+## Phase 3
+
+**D24. One conversation model for every kind of chat.** Meeting chats, DMs and channels are rows in `conversation`
+with a `kind`. Members (with `lastReadAt` for unread counts) are in `conversation_member`. A DM between two people is
+unique and reused. Messages keep a copy of the author's name and guest flag, so meeting chat still reads correctly
+after a guest session is gone. Threads are one level deep (`parentId` plus a `replyCount` on the parent). Edits and
+deletes are in place; a delete clears the body and removes the files and keeps a "message deleted" marker.
+
+**D25. Meeting chat outlives the meeting.** Joining a meeting adds you to its conversation, so account holders can
+reopen it from Recent meetings and from the "You left" screen. Removing someone from a meeting also removes them
+from its chat and revokes their live subscriptions on every API instance (`rtctl:revoke`). "Let participants chat"
+off means only hosts and co-hosts can post; everyone can still read.
+
+**D26. Channels are workspace-wide, public or private.** Lumio has a single workspace for now, so any account can
+browse and join public channels. Private channels can only be joined by being added. Guests never see DMs or
+channels.
+
+**D27. Files go through the API to S3, downloads are presigned.** Uploads stream as a raw body through the API
+(25 MB, counted byte by byte while streaming, not trusted from headers) into S3 with `@aws-sdk/lib-storage`. The
+API checks membership, and the browser never gets write credentials. `/files/:id` checks access again and
+redirects to a presigned GET link valid for 5 minutes. Only PNG, JPEG, GIF and WebP display inline; everything
+else downloads as an attachment, so uploaded HTML or SVG can never run on our origin. Files that were uploaded but
+never attached to a message are removed hourly.
+
+**D28. Presence lives in Redis, not Postgres.** Each socket is a member of `presence:conns:<user>`, scored by its
+last heartbeat (90 s TTL), so a crashed API instance's connections expire on their own. You are online if any
+connection is active, away if all of them report idle (5 minutes without input), and offline otherwise.
+"In a meeting" comes from open `meeting_participant` rows. Status (auto, busy, do not disturb, plus text) is
+stored in Postgres. Presence is only visible to contacts and to people you share a DM or channel with. An event is
+published only when your computed presence actually changes.
+
+**D29. A call is a meeting that rings.** Starting a call from a DM or channel creates a normal meeting plus a
+`call` row with one `call_invitee` per person, each with `ringsUntil` (`CALL_RING_SECONDS`, default 30). A sweeper
+runs every 3 s and uses `UPDATE … RETURNING` to mark unanswered invitees missed. Only one instance wins each row,
+so it is safe with several API instances. The LiveKit `participant_joined` webhook marks the call answered, and
+`room_finished` ends it. Do not disturb means the call does not ring: it is missed at once and a notification is
+created. Busy rings silently. The call is posted as a card in the conversation, which updates through
+ringing → active → ended, missed or declined. Anyone in a channel can join from the card while it is active.
+
+**D30. Chat search uses Postgres full-text search with the `simple` configuration.** A GIN index on
+`to_tsvector('simple', body)` and prefix queries (`term:* & …`). `simple` does no stemming, so search behaves the
+same for every language, including mixed Urdu and English. Results are limited to conversations you are still a
+member of.
+
+**D31. Typing indicators ride on the conversation topic.** A client sends `typing {topic}`. The hub relays it
+only if that socket is subscribed to the topic, at most once per 2 s per socket and topic. Nothing is stored.
+Clients drop the indicator after 5 s without a refresh.
+
+**D32. Sends are optimistic and idempotent.** The client creates a `clientId` and shows the message as pending at
+once. The server stores the `clientId` with a unique index per author, so a retry after a timeout returns the
+original message instead of a duplicate. A failed send stays in the list with Retry. The timeline is a
+bidirectional infinite query (`before`, `after`, `around` cursors), so search results and mention notifications
+can open the conversation at that message.

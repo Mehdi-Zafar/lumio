@@ -4,13 +4,15 @@ export function uniqueEmail(prefix: string): string {
   return `${prefix}.${Date.now()}.${Math.random().toString(36).slice(2, 7)}@example.com`;
 }
 
-export async function signUp(page: Page, name: string): Promise<void> {
+export async function signUp(page: Page, name: string): Promise<string> {
+  const email = uniqueEmail(name.split(" ")[0]?.toLowerCase() ?? "user");
   await page.goto("/sign-up");
   await page.getByLabel("Name").fill(name);
-  await page.getByLabel("Email").fill(uniqueEmail(name.split(" ")[0]?.toLowerCase() ?? "user"));
+  await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill("correct-horse-battery");
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByRole("button", { name: "New meeting" })).toBeVisible();
+  return email;
 }
 
 /** Signs up a host and creates a meeting. Returns the meeting code. */
@@ -104,4 +106,28 @@ export async function setSwitch(page: Page, label: string, on: boolean): Promise
     await control.click();
   }
   await expect(control).toHaveAttribute("aria-checked", String(on));
+}
+
+/** Signs up in a fresh browser context (with fake media) and returns the page and the account's email. */
+export async function newAccount(browser: Browser, name: string): Promise<{ page: Page; email: string }> {
+  const page = await newMediaPage(browser);
+  const email = await signUp(page, name);
+  return { page, email };
+}
+
+/** Adds a contact by email and opens a DM with them from the Contacts page. */
+export async function openDmWith(page: Page, email: string, name: string): Promise<void> {
+  await page.goto("/chat/contacts");
+  await page.getByLabel("Add a contact by email").fill(email);
+  await page.getByRole("button", { name: "Add contact" }).click();
+  await page.getByRole("button", { name: `Message ${name}` }).click();
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+}
+
+export function composer(page: Page, label: string | RegExp = /^Message /) {
+  return page.getByRole("combobox", { name: label });
+}
+
+export function messages(page: Page) {
+  return page.getByRole("log", { name: "Messages" });
 }

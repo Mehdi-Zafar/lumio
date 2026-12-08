@@ -33,3 +33,8 @@ pnpm db:generate              # after editing packages/db/src/schema.ts
 - Browser-only or platform calls go through `apps/web/src/platform` so Electron can swap them.
 - Prefer explicit sequential steps over long chains; one responsibility per hook/component.
 - TypeScript is pinned to 6.0.x (see decisions D1).
+- Files go through `apps/api/src/services/storage.ts` and are served only via the access-checked
+  `/api/files/:id` redirect to a short-lived presigned link; never expose bucket URLs (D27).
+- Realtime topics: a socket gets its own `user:<id>` automatically; every other prefix (`conv:`, `presence:`,
+  `meeting:`) needs a `hub.authorize` entry in `server.ts`, otherwise subscribing is refused.
+- No side effects (toasts, sockets, API calls) inside React state updaters: StrictMode runs them twice.

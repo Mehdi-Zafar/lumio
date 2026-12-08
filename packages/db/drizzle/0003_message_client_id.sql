@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "message_client_idx" ON "message" USING btree ("author_id","client_id") WHERE "message"."client_id" is not null;

@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { Message } from "./chat";
 import { WaitingParticipant } from "./meetings";
+import { AppNotification, CallState, IncomingCall, Presence } from "./workspace";
 
 /**
  * Messages on the app WebSocket (/ws). The server pushes events; clients only send pings and
@@ -9,6 +11,10 @@ export const ClientMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ping") }),
   z.object({ type: z.literal("subscribe"), topic: z.string().max(200) }),
   z.object({ type: z.literal("unsubscribe"), topic: z.string().max(200) }),
+  /** "I am typing" in a conversation topic this socket is subscribed to. */
+  z.object({ type: z.literal("typing"), topic: z.string().max(200) }),
+  /** The tab went idle (no input for a while, or hidden) or became active again; drives "away". */
+  z.object({ type: z.literal("activity"), idle: z.boolean() }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 
@@ -21,12 +27,35 @@ export const ServerEvent = z.discriminatedUnion("type", [
   /** Sent to a waiting user. */
   z.object({ type: z.literal("lobby.admitted"), meetingId: z.string() }),
   z.object({ type: z.literal("lobby.denied"), meetingId: z.string() }),
+
+  // Chat: sent on conversation topics.
+  z.object({ type: z.literal("message.created"), message: Message }),
+  z.object({ type: z.literal("message.updated"), message: Message }),
+  z.object({ type: z.literal("typing"), conversationId: z.string(), userId: z.string() }),
+  /** Settings changed (e.g. meeting chat limited to hosts); clients refetch the conversation. */
+  z.object({ type: z.literal("conversation.updated"), conversationId: z.string() }),
+
+  // Sent on user topics.
+  /** The user was added to a conversation (first DM, channel invite); subscribe to it. */
+  z.object({ type: z.literal("conversation.added"), conversationId: z.string() }),
+  z.object({ type: z.literal("conversation.removed"), conversationId: z.string() }),
+  /** Read from another tab or device. */
+  z.object({ type: z.literal("conversation.read"), conversationId: z.string() }),
+  z.object({ type: z.literal("call.ringing"), call: IncomingCall }),
+  z.object({ type: z.literal("call.updated"), call: CallState }),
+  z.object({ type: z.literal("notification.created"), notification: AppNotification }),
+  z.object({ type: z.literal("notification.read") }),
+
+  // Sent on presence topics.
+  z.object({ type: z.literal("presence"), presence: Presence }),
 ]);
 export type ServerEvent = z.infer<typeof ServerEvent>;
 
 export const topics = {
   user: (userId: string) => `user:${userId}`,
   meetingHosts: (meetingId: string) => `meeting:${meetingId}:hosts`,
+  conversation: (conversationId: string) => `conv:${conversationId}`,
+  presence: (userId: string) => `presence:${userId}`,
 };
 
 /** Ephemeral in-call events on LiveKit data channels. */

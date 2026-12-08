@@ -1,7 +1,7 @@
 // All tables live in this file so drizzle-kit sees one schema. Columns are camelCase in TypeScript and
 // snake_case in Postgres (casing: "snake_case").
 import { sql } from "drizzle-orm";
-import { boolean, index, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, type AnyPgColumn } from "drizzle-orm/pg-core";
 
 const createdAt = () => timestamp({ withTimezone: true }).notNull().defaultNow();
 const updatedAt = () =>
@@ -142,4 +142,237 @@ export const meetingCohost = pgTable(
     createdAt: createdAt(),
   },
   (table) => [uniqueIndex("cohost_meeting_user_idx").on(table.meetingId, table.userId)],
+);
+
+// ---------------------------------------------------------------------------------------------
+// Chat: meeting chat, direct messages and channels
+// ---------------------------------------------------------------------------------------------
+
+export const conversationKind = pgEnum("conversation_kind", ["meeting", "dm", "channel"]);
+export const messageKind = pgEnum("message_kind", ["text", "call"]);
+
+export const conversation = pgTable(
+  "conversation",
+  {
+    id: text().primaryKey(),
+    kind: conversationKind().notNull(),
+    /** Set for meeting chat: one conversation per meeting. */
+    meetingId: text().references(() => meeting.id, { onDelete: "cascade" }),
+    /** Set for DMs: the two user ids, sorted and joined with ":", so a pair has one conversation. */
+    dmKey: text(),
+    /** Channel name ("launch-plan"). */
+    name: text(),
+    topic: text(),
+    isPrivate: boolean().notNull().default(false),
+    createdBy: text().references(() => user.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    lastMessageAt: timestamp({ withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("conversation_meeting_idx").on(table.meetingId),
+    uniqueIndex("conversation_dm_idx").on(table.dmKey),
+    uniqueIndex("conversation_channel_name_idx").on(table.name),
+  ],
+);
+
+export const conversationMember = pgTable(
+  "conversation_member",
+  {
+    conversationId: text()
+      .notNull()
+      .references(() => conversation.id, { onDelete: "cascade" }),
+    userId: text()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    joinedAt: createdAt(),
+    /** Messages after this are unread. */
+    lastReadAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.conversationId, table.userId] }),
+    index("conversation_member_user_idx").on(table.userId),
+  ],
+);
+
+export const message = pgTable(
+  "message",
+  {
+    id: text().primaryKey(),
+    conversationId: text()
+      .notNull()
+      .references(() => conversation.id, { onDelete: "cascade" }),
+    /** Null once the author's account is gone; `authorName` keeps what others saw. */
+    authorId: text().references(() => user.id, { onDelete: "set null" }),
+    authorName: text().notNull(),
+    authorIsGuest: boolean().notNull().default(false),
+    kind: messageKind().notNull().default("text"),
+    /** Markdown; mentions are `<@userId>`. Empty once deleted. */
+    body: text().notNull().default(""),
+    /** Thread replies point at the top-level message. */
+    parentId: text().references((): AnyPgColumn => message.id, { onDelete: "cascade" }),
+    replyCount: integer().notNull().default(0),
+    lastReplyAt: timestamp({ withTimezone: true }),
+    callId: text(),
+    clientId: text(),
+    createdAt: createdAt(),
+    editedAt: timestamp({ withTimezone: true }),
+    deletedAt: timestamp({ withTimezone: true }),
+  },
+  (table) => [
+    index("message_conversation_idx").on(table.conversationId, table.createdAt),
+    index("message_parent_idx").on(table.parentId, table.createdAt),
+    index("message_search_idx").using("gin", sql`to_tsvector('simple', ${table.body})`),
+    /** A retried send (same author and client id) returns the first message instead of posting twice. */
+    uniqueIndex("message_client_idx")
+      .on(table.authorId, table.clientId)
+      .where(sql`${table.clientId} is not null`),
+  ],
+);
+
+export const messageReaction = pgTable(
+  "message_reaction",
+  {
+    messageId: text()
+      .notNull()
+      .references(() => message.id, { onDelete: "cascade" }),
+    userId: text()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    emoji: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [primaryKey({ columns: [table.messageId, table.userId, table.emoji] })],
+);
+
+export const messageMention = pgTable(
+  "message_mention",
+  {
+    messageId: text()
+      .notNull()
+      .references(() => message.id, { onDelete: "cascade" }),
+    userId: text()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (table) => [primaryKey({ columns: [table.messageId, table.userId] }), index("message_mention_user_idx").on(table.userId)],
+);
+
+/** Files shared in chat. Stored in S3; `messageId` is set once the message is sent. */
+export const chatFile = pgTable(
+  "chat_file",
+  {
+    id: text().primaryKey(),
+    conversationId: text()
+      .notNull()
+      .references(() => conversation.id, { onDelete: "cascade" }),
+    uploaderId: text().references(() => user.id, { onDelete: "set null" }),
+    messageId: text().references(() => message.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    contentType: text().notNull(),
+    size: integer().notNull(),
+    storageKey: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [index("chat_file_message_idx").on(table.messageId), index("chat_file_conversation_idx").on(table.conversationId)],
+);
+
+// ---------------------------------------------------------------------------------------------
+// Workspace: contacts, status, calls, notifications
+// ---------------------------------------------------------------------------------------------
+
+export const contact = pgTable(
+  "contact",
+  {
+    ownerId: text()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    contactId: text()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (table) => [primaryKey({ columns: [table.ownerId, table.contactId] }), index("contact_contact_idx").on(table.contactId)],
+);
+
+export const userStatusKind = pgEnum("user_status_kind", ["auto", "busy", "dnd"]);
+
+export const userStatus = pgTable("user_status", {
+  userId: text()
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  status: userStatusKind().notNull().default("auto"),
+  text: text(),
+  updatedAt: updatedAt(),
+});
+
+export const callStatus = pgEnum("call_status", ["ringing", "active", "ended", "missed", "cancelled"]);
+export const inviteeState = pgEnum("invitee_state", ["ringing", "accepted", "declined", "missed"]);
+
+export const call = pgTable(
+  "call",
+  {
+    id: text().primaryKey(),
+    conversationId: text()
+      .notNull()
+      .references(() => conversation.id, { onDelete: "cascade" }),
+    meetingId: text()
+      .notNull()
+      .references(() => meeting.id, { onDelete: "cascade" }),
+    callerId: text()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    status: callStatus().notNull().default("ringing"),
+    /** The call message posted in the conversation. */
+    messageId: text(),
+    createdAt: createdAt(),
+    answeredAt: timestamp({ withTimezone: true }),
+    endedAt: timestamp({ withTimezone: true }),
+  },
+  (table) => [
+    index("call_conversation_idx").on(table.conversationId),
+    uniqueIndex("call_meeting_idx").on(table.meetingId),
+    index("call_status_idx").on(table.status),
+  ],
+);
+
+export const callInvitee = pgTable(
+  "call_invitee",
+  {
+    callId: text()
+      .notNull()
+      .references(() => call.id, { onDelete: "cascade" }),
+    userId: text()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    state: inviteeState().notNull().default("ringing"),
+    ringsUntil: timestamp({ withTimezone: true }).notNull(),
+    respondedAt: timestamp({ withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.callId, table.userId] }),
+    index("call_invitee_user_idx").on(table.userId, table.state),
+    index("call_invitee_ringing_idx").on(table.state, table.ringsUntil),
+  ],
+);
+
+export const notificationKind = pgEnum("notification_kind", ["mention", "reply", "missed_call"]);
+
+export const notification = pgTable(
+  "notification",
+  {
+    id: text().primaryKey(),
+    userId: text()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    kind: notificationKind().notNull(),
+    conversationId: text().references(() => conversation.id, { onDelete: "cascade" }),
+    messageId: text().references(() => message.id, { onDelete: "cascade" }),
+    threadId: text(),
+    actorId: text().references(() => user.id, { onDelete: "set null" }),
+    actorName: text().notNull(),
+    preview: text().notNull().default(""),
+    createdAt: createdAt(),
+    readAt: timestamp({ withTimezone: true }),
+  },
+  (table) => [index("notification_user_idx").on(table.userId, table.createdAt)],
 );

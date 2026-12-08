@@ -15,6 +15,14 @@ export type Platform = {
   supportsScreenShare(): boolean;
   /** Capture options for screen, window or tab sharing, including tab/system audio where offered. */
   screenShareOptions(): ScreenShareCaptureOptions;
+  /** "granted", "denied", "default", or "unsupported" for system notifications. */
+  notificationPermission(): NotificationPermission | "unsupported";
+  /** Asks for permission to show system notifications; must run from a user gesture. */
+  requestNotificationPermission(): Promise<NotificationPermission | "unsupported">;
+  /** Shows a system notification if allowed. `onClick` focuses the app and runs. */
+  notify(options: { title: string; body: string; tag: string; onClick?: () => void; requireInteraction?: boolean }): void;
+  /** Unread count shown on the tab title (or the dock/taskbar badge on desktop). */
+  setBadge(count: number): void;
 };
 
 const webPlatform: Platform = {
@@ -40,6 +48,34 @@ const webPlatform: Platform = {
       video: { displaySurface: "monitor" },
       contentHint: "detail",
     };
+  },
+  notificationPermission() {
+    return typeof Notification === "undefined" ? "unsupported" : Notification.permission;
+  },
+  async requestNotificationPermission() {
+    if (typeof Notification === "undefined") {
+      return "unsupported";
+    }
+    return Notification.requestPermission();
+  },
+  notify({ title, body, tag, onClick, requireInteraction }) {
+    if (typeof Notification === "undefined" || Notification.permission !== "granted") {
+      return;
+    }
+    try {
+      const shown = new Notification(title, { body, tag, requireInteraction: requireInteraction ?? false });
+      shown.onclick = () => {
+        window.focus();
+        shown.close();
+        onClick?.();
+      };
+    } catch {
+      // Some mobile browsers only allow notifications from a service worker; skip them there.
+    }
+  },
+  setBadge(count) {
+    const base = document.title.replace(/^\(\d+\+?\) /, "");
+    document.title = count > 0 ? `(${count > 99 ? "99+" : count}) ${base}` : base;
   },
 };
 

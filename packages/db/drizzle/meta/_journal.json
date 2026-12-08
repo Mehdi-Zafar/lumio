@@ -15,6 +15,20 @@
       "when": 1796681369658,
       "tag": "0001_cohosts",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796729379312,
+      "tag": "0002_chat",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796738365765,
+      "tag": "0003_message_client_id",
+      "breakpoints": true
     }
   ]
 }

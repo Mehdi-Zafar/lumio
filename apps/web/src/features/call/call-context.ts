@@ -1,6 +1,14 @@
 import { createContext, useContext } from "react";
 
-export type CallInfo = { code: string; meetingId: string; title: string };
+export type CallInfo = {
+  code: string;
+  meetingId: string;
+  title: string;
+  /** The meeting's chat conversation. */
+  conversationId: string;
+  /** Set when this call was started by ringing people from chat (the caller's view). */
+  callId: string | null;
+};
 
 export const CallContext = createContext<CallInfo | null>(null);
 

@@ -11,9 +11,11 @@ class RealtimeClient {
   private socket: WebSocket | null = null;
   private readonly listeners = new Set<Listener>();
   private readonly topics = new Map<string, number>();
+  private readonly openListeners = new Set<() => void>();
   private retry = 0;
   private timer: number | undefined;
   private wanted = false;
+  private idle = false;
 
   start(): void {
     this.wanted = true;
@@ -55,6 +57,26 @@ class RealtimeClient {
     return () => this.listeners.delete(listener);
   }
 
+  /** Called after every (re)connect, so callers can refetch anything missed while offline. */
+  onOpen(listener: () => void): () => void {
+    this.openListeners.add(listener);
+    return () => this.openListeners.delete(listener);
+  }
+
+  /** "Typing…" in a conversation topic this tab is subscribed to. The server throttles relays. */
+  typing(topic: string): void {
+    this.send({ type: "typing", topic });
+  }
+
+  /** Reports whether this tab is idle; the server combines tabs into online / away. */
+  setIdle(idle: boolean): void {
+    if (this.idle === idle) {
+      return;
+    }
+    this.idle = idle;
+    this.send({ type: "activity", idle });
+  }
+
   private send(message: ClientMessage): void {
     if (this.socket?.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify(message));
@@ -66,9 +88,18 @@ class RealtimeClient {
     const socket = new WebSocket(`${protocol}//${window.location.host}/ws`);
     this.socket = socket;
     socket.addEventListener("open", () => {
+      const reconnected = this.retry > 0;
       this.retry = 0;
       for (const topic of this.topics.keys()) {
         this.send({ type: "subscribe", topic });
+      }
+      if (this.idle) {
+        this.send({ type: "activity", idle: true });
+      }
+      if (reconnected) {
+        for (const listener of this.openListeners) {
+          listener();
+        }
       }
     });
     socket.addEventListener("message", (message: MessageEvent<string>) => {

@@ -38,7 +38,7 @@ type TargetParams = { Params: { code: string; identity: string } };
 
 export function meetingRoutes(livekit: LiveKit, lobby: Lobby, moderation: Moderation): FastifyPluginAsync {
   return async (app) => {
-    const { db } = app.deps;
+    const { db, chat, presence } = app.deps;
 
     async function loadMeeting(request: FastifyRequest<CodeParams>): Promise<MeetingRow> {
       const code = parse(MeetingCode, request.params.code);
@@ -116,6 +116,7 @@ export function meetingRoutes(livekit: LiveKit, lobby: Lobby, moderation: Modera
         }
 
         await recordJoin(db, row, viewer, displayName, role);
+        const conversationId = await chat.joinMeetingChat(row.id, viewer.id);
         const token = await livekit.mintToken({
           room: row.id,
           identity: viewer.id,
@@ -130,7 +131,11 @@ export function meetingRoutes(livekit: LiveKit, lobby: Lobby, moderation: Modera
           role,
           identity: viewer.id,
           meeting: { id: row.id, code: row.code, title: row.title },
+          conversationId,
         };
+        if (!viewer.isAnonymous) {
+          await presence.changed(viewer.id);
+        }
         return reply.code(200).send(response);
       },
     );
@@ -219,6 +224,9 @@ export function meetingRoutes(livekit: LiveKit, lobby: Lobby, moderation: Modera
       }
       await saveSettings(db, row.id, next);
       await moderation.applySettingsToRoom({ ...row, settings: next }, next);
+      if (input.allowChat !== undefined) {
+        await chat.meetingSettingsChanged(row.id);
+      }
       return { settings: publicSettings(next) };
     });
 
@@ -231,6 +239,9 @@ export function meetingRoutes(livekit: LiveKit, lobby: Lobby, moderation: Modera
         throw new AppError("bad_request", "Use your own controls for that.");
       }
       await moderation.act(row, role, request.params.identity, action);
+      if (action.action === "remove") {
+        await chat.removeFromMeetingChat(row.id, request.params.identity);
+      }
       return { ok: true };
     });
 

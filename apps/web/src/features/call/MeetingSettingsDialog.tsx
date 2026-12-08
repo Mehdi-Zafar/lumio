@@ -74,6 +74,12 @@ function SettingsForm({ settings }: { settings: PublicMeetingSettings }) {
         checked={settings.allowUnmute}
         onChange={(allowUnmute) => update.mutate({ allowUnmute })}
       />
+      <Toggle
+        label="Let participants chat"
+        hint="When off, only hosts and co-hosts can post in the meeting chat."
+        checked={settings.allowChat}
+        onChange={(allowChat) => update.mutate({ allowChat })}
+      />
       <SelectField
         label="Who can share their screen"
         value={settings.screenShare}

@@ -10,14 +10,24 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ChatRouteImport } from './routes/chat'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SignUpRouteImport } from './routes/sign-up'
 import { Route as StyleguideRouteImport } from './routes/styleguide'
+import { Route as ChatIndexRouteImport } from './routes/chat.index'
+import { Route as ChatConversationIdRouteImport } from './routes/chat.$conversationId'
+import { Route as ChatContactsRouteImport } from './routes/chat.contacts'
+import { Route as ChatSearchRouteImport } from './routes/chat.search'
 import { Route as MCodeRouteImport } from './routes/m.$code'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChatRoute = ChatRouteImport.update({
+  id: '/chat',
+  path: '/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SignInRoute = SignInRouteImport.update({
@@ -35,6 +45,26 @@ const StyleguideRoute = StyleguideRouteImport.update({
   path: '/styleguide',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ChatIndexRoute = ChatIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatConversationIdRoute = ChatConversationIdRouteImport.update({
+  id: '/$conversationId',
+  path: '/$conversationId',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatContactsRoute = ChatContactsRouteImport.update({
+  id: '/contacts',
+  path: '/contacts',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatSearchRoute = ChatSearchRouteImport.update({
+  id: '/search',
+  path: '/search',
+  getParentRoute: () => ChatRoute,
+} as any)
 const MCodeRoute = MCodeRouteImport.update({
   id: '/m/$code',
   path: '/m/$code',
@@ -43,36 +73,81 @@ const MCodeRoute = MCodeRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/chat': typeof ChatRouteWithChildren
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
   '/styleguide': typeof StyleguideRoute
+  '/chat/$conversationId': typeof ChatConversationIdRoute
+  '/chat/contacts': typeof ChatContactsRoute
+  '/chat/search': typeof ChatSearchRoute
   '/m/$code': typeof MCodeRoute
+  '/chat/': typeof ChatIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
   '/styleguide': typeof StyleguideRoute
+  '/chat/$conversationId': typeof ChatConversationIdRoute
+  '/chat/contacts': typeof ChatContactsRoute
+  '/chat/search': typeof ChatSearchRoute
   '/m/$code': typeof MCodeRoute
+  '/chat': typeof ChatIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/chat': typeof ChatRouteWithChildren
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
   '/styleguide': typeof StyleguideRoute
+  '/chat/$conversationId': typeof ChatConversationIdRoute
+  '/chat/contacts': typeof ChatContactsRoute
+  '/chat/search': typeof ChatSearchRoute
   '/m/$code': typeof MCodeRoute
+  '/chat/': typeof ChatIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/sign-in' | '/sign-up' | '/styleguide' | '/m/$code'
+  fullPaths:
+    | '/'
+    | '/chat'
+    | '/sign-in'
+    | '/sign-up'
+    | '/styleguide'
+    | '/chat/$conversationId'
+    | '/chat/contacts'
+    | '/chat/search'
+    | '/m/$code'
+    | '/chat/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/sign-in' | '/sign-up' | '/styleguide' | '/m/$code'
-  id: '__root__' | '/' | '/sign-in' | '/sign-up' | '/styleguide' | '/m/$code'
+  to:
+    | '/'
+    | '/sign-in'
+    | '/sign-up'
+    | '/styleguide'
+    | '/chat/$conversationId'
+    | '/chat/contacts'
+    | '/chat/search'
+    | '/m/$code'
+    | '/chat'
+  id:
+    | '__root__'
+    | '/'
+    | '/chat'
+    | '/sign-in'
+    | '/sign-up'
+    | '/styleguide'
+    | '/chat/$conversationId'
+    | '/chat/contacts'
+    | '/chat/search'
+    | '/m/$code'
+    | '/chat/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ChatRoute: typeof ChatRouteWithChildren
   SignInRoute: typeof SignInRoute
   SignUpRoute: typeof SignUpRoute
   StyleguideRoute: typeof StyleguideRoute
@@ -86,6 +161,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/chat': {
+      id: '/chat'
+      path: '/chat'
+      fullPath: '/chat'
+      preLoaderRoute: typeof ChatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sign-in': {
@@ -109,6 +191,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StyleguideRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/chat/': {
+      id: '/chat/'
+      path: '/'
+      fullPath: '/chat/'
+      preLoaderRoute: typeof ChatIndexRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/chat/$conversationId': {
+      id: '/chat/$conversationId'
+      path: '/$conversationId'
+      fullPath: '/chat/$conversationId'
+      preLoaderRoute: typeof ChatConversationIdRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/chat/contacts': {
+      id: '/chat/contacts'
+      path: '/contacts'
+      fullPath: '/chat/contacts'
+      preLoaderRoute: typeof ChatContactsRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/chat/search': {
+      id: '/chat/search'
+      path: '/search'
+      fullPath: '/chat/search'
+      preLoaderRoute: typeof ChatSearchRouteImport
+      parentRoute: typeof ChatRoute
+    }
     '/m/$code': {
       id: '/m/$code'
       path: '/m/$code'
@@ -119,8 +229,25 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface ChatRouteChildren {
+  ChatConversationIdRoute: typeof ChatConversationIdRoute
+  ChatContactsRoute: typeof ChatContactsRoute
+  ChatSearchRoute: typeof ChatSearchRoute
+  ChatIndexRoute: typeof ChatIndexRoute
+}
+
+const ChatRouteChildren: ChatRouteChildren = {
+  ChatConversationIdRoute: ChatConversationIdRoute,
+  ChatContactsRoute: ChatContactsRoute,
+  ChatSearchRoute: ChatSearchRoute,
+  ChatIndexRoute: ChatIndexRoute,
+}
+
+const ChatRouteWithChildren = ChatRoute._addFileChildren(ChatRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ChatRoute: ChatRouteWithChildren,
   SignInRoute: SignInRoute,
   SignUpRoute: SignUpRoute,
   StyleguideRoute: StyleguideRoute,

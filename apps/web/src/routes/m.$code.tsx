@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CallEnded } from "@/features/call/CallEnded";
 import { CallScreen } from "@/features/call/CallScreen";
 import type { CallEnd } from "@/features/call/use-call-room";
+import { loadDevicePrefs } from "@/features/media/device-prefs";
 import { PreJoin, type JoinChoices } from "@/features/prejoin/PreJoin";
 import { WaitingRoom } from "@/features/prejoin/WaitingRoom";
 import { api, ApiError } from "@/lib/api";
@@ -13,7 +14,18 @@ import { authClient, isGuest } from "@/lib/auth-client";
 import { realtime } from "@/lib/realtime";
 import { RouteError } from "./__root";
 
+type MeetingSearch = {
+  /** Join straight away with saved device choices (answering or placing a call). */
+  autojoin?: boolean;
+  /** The ringing call this caller placed, for the "Calling…" banner. */
+  call?: string;
+};
+
 export const Route = createFileRoute("/m/$code")({
+  validateSearch: (search: Record<string, unknown>): MeetingSearch => ({
+    ...(search.autojoin === true || search.autojoin === "true" || search.autojoin === "1" || search.autojoin === 1 ? { autojoin: true } : {}),
+    ...(typeof search.call === "string" && search.call ? { call: search.call } : {}),
+  }),
   beforeLoad: ({ params }) => {
     if (!MeetingCode.safeParse(params.code).success) {
       throw notFound();
@@ -26,7 +38,7 @@ type Stage =
   | { kind: "prejoin" }
   | { kind: "waiting"; meeting: WaitingResponse["meeting"]; choices: JoinChoices }
   | { kind: "call"; join: JoinResponse; choices: JoinChoices; attempt: number }
-  | { kind: "ended"; end: CallEnd };
+  | { kind: "ended"; end: CallEnd; conversationId: string | null };
 
 const GUEST_NAME_KEY = "lumio.guestName";
 
@@ -37,6 +49,7 @@ function stopTracks(choices: JoinChoices | null | undefined): void {
 
 function MeetingPage() {
   const { code } = Route.useParams();
+  const search = Route.useSearch();
   const session = authClient.useSession();
   const [stage, setStage] = useState<Stage>({ kind: "prejoin" });
   const [failedAttempts, setFailedAttempts] = useState(0);
@@ -90,7 +103,31 @@ function MeetingPage() {
 
   useEffect(() => () => stopTracks(heldChoices.current), []);
 
-  const onEnd = useCallback((end: CallEnd) => setStage({ kind: "ended", end }), []);
+  const conversationId = stage.kind === "call" ? stage.join.conversationId : null;
+  const onEnd = useCallback((end: CallEnd) => setStage({ kind: "ended", end, conversationId }), [conversationId]);
+
+  // Calls (placing or answering one) skip the pre-join screen and use the saved device choices.
+  const [autoJoinStarted, setAutoJoinStarted] = useState(false);
+  const canAutoJoin = search.autojoin === true && Boolean(session.data) && !askName && summary.isSuccess;
+  useEffect(() => {
+    if (!canAutoJoin || autoJoinStarted) {
+      return;
+    }
+    setAutoJoinStarted(true);
+    const prefs = loadDevicePrefs();
+    join.mutate({
+      displayName: session.data?.user.name ?? "",
+      audioEnabled: prefs.audioEnabled,
+      videoEnabled: prefs.videoEnabled,
+      audioDeviceId: prefs.audioDeviceId,
+      videoDeviceId: prefs.videoDeviceId,
+      speakerDeviceId: prefs.speakerDeviceId,
+      blur: false,
+      passcode: undefined,
+      audioTrack: undefined,
+      videoTrack: undefined,
+    });
+  }, [canAutoJoin, autoJoinStarted, join, session.data?.user.name]);
 
   const backToPreJoin = useCallback((message: string | null) => {
     stopTracks(heldChoices.current);
@@ -118,10 +155,17 @@ function MeetingPage() {
   const defaultName = askName ? (localStorage.getItem(GUEST_NAME_KEY) ?? "") : (session.data?.user.name ?? "");
 
   if (stage.kind === "call") {
-    return <CallScreen key={stage.attempt} join={stage.join} choices={stage.choices} onEnd={onEnd} />;
+    return <CallScreen key={stage.attempt} join={stage.join} choices={stage.choices} callId={search.call ?? null} onEnd={onEnd} />;
   }
   if (stage.kind === "ended") {
-    return <CallEnded end={stage.end} title={summary.data.title} onRejoin={() => setStage({ kind: "prejoin" })} />;
+    return (
+      <CallEnded
+        end={stage.end}
+        title={summary.data.title}
+        chatId={askName ? null : stage.conversationId}
+        onRejoin={() => setStage({ kind: "prejoin" })}
+      />
+    );
   }
   if (stage.kind === "waiting") {
     return (
@@ -135,6 +179,16 @@ function MeetingPage() {
         onLost={(message) => backToPreJoin(message)}
         onCancel={() => backToPreJoin(null)}
       />
+    );
+  }
+
+  if ((canAutoJoin && !autoJoinStarted) || (search.autojoin && join.isPending)) {
+    return (
+      <main className="grid min-h-dvh place-items-center" role="status">
+        <span className="flex items-center gap-3 text-16 text-muted">
+          <Spinner /> Joining {summary.data.title}…
+        </span>
+      </main>
     );
   }
 

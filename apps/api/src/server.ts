@@ -12,13 +12,21 @@ import { createLiveKit, type LiveKit } from "./livekit";
 import { authRoutes } from "./routes/auth";
 import { healthRoutes } from "./routes/health";
 import { livekitWebhookRoutes } from "./routes/livekit-webhook";
+import { chatRoutes } from "./routes/chat";
 import { meetingRoutes } from "./routes/meetings";
 import { networkRoutes } from "./routes/network";
+import { workspaceRoutes } from "./routes/workspace";
 import { wsRoutes } from "./routes/ws";
 import { RealtimeHub } from "./realtime/hub";
+import { createCalls, type Calls } from "./services/calls";
+import { createChat, type Chat } from "./services/chat";
+import { createContacts, type Contacts } from "./services/contacts";
 import { createLobby, type Lobby } from "./services/lobby";
 import { findMeetingById, roleFor } from "./services/meetings";
 import { createModeration, type Moderation } from "./services/moderation";
+import { createNotifications, type Notifications } from "./services/notifications";
+import { createPresence, type PresenceService } from "./services/presence";
+import { createStorage, type Storage } from "./services/storage";
 
 export type AppDeps = {
   config: Config;
@@ -30,6 +38,12 @@ export type AppDeps = {
   hub: RealtimeHub;
   lobby: Lobby;
   moderation: Moderation;
+  storage: Storage;
+  notifications: Notifications;
+  chat: Chat;
+  presence: PresenceService;
+  contacts: Contacts;
+  calls: Calls;
 };
 
 declare module "fastify" {
@@ -62,6 +76,18 @@ export async function buildServer(config: Config): Promise<FastifyInstance> {
   const hub = new RealtimeHub(redis, redis.duplicate(), app.log);
   const lobby = createLobby(redis, hub);
   const moderation = createModeration(database.db, livekit, lobby);
+  const storage = createStorage(config);
+  const notifications = createNotifications(database.db, hub);
+  const chat = createChat(database.db, hub, storage, notifications);
+  const presence = createPresence(database.db, redis, hub);
+  const contacts = createContacts(database.db, presence);
+  const calls = createCalls({ db: database.db, hub, chat, notifications, presence, ringSeconds: config.CALL_RING_SECONDS });
+  hub.usePresence({
+    connect: presence.connect,
+    disconnect: presence.disconnect,
+    activity: presence.setIdle,
+    heartbeat: presence.refresh,
+  });
 
   // Only a meeting's hosts and co-hosts hear about its waiting room.
   hub.authorize("meeting:", async (user, topic) => {
@@ -69,11 +95,51 @@ export async function buildServer(config: Config): Promise<FastifyInstance> {
     const row = match?.[1] ? await findMeetingById(database.db, match[1]) : null;
     return row ? isHostRole(await roleFor(database.db, row, user)) : false;
   });
+  // Conversation events reach members only.
+  hub.authorize("conv:", async (user, topic) => chat.isMember(topic.slice("conv:".length), user.id));
+  // Presence is visible to contacts and people who share a DM or channel.
+  hub.authorize("presence:", async (user, topic) => {
+    const target = topic.slice("presence:".length);
+    return !user.isAnonymous && (await contacts.visible(user.id, [target])).has(target);
+  });
 
-  app.decorate("deps", { config, db: database.db, sql: database.sql, redis, auth, livekit, hub, lobby, moderation });
+  app.decorate("deps", {
+    config,
+    db: database.db,
+    sql: database.sql,
+    redis,
+    auth,
+    livekit,
+    hub,
+    lobby,
+    moderation,
+    storage,
+    notifications,
+    chat,
+    presence,
+    contacts,
+    calls,
+  });
   app.decorateRequest("sessionUser", null);
 
+  // Background jobs: ring timeouts every few seconds, abandoned uploads hourly. Both are safe on several instances.
+  const jobs = [
+    setInterval(() => {
+      calls.sweep().catch((error: unknown) => app.log.warn({ err: error instanceof Error ? error.message : error }, "call sweep failed"));
+    }, 3000),
+    setInterval(() => {
+      chat.cleanupOrphanFiles().catch((error: unknown) => app.log.warn({ err: error instanceof Error ? error.message : error }, "file cleanup failed"));
+    }, 60 * 60 * 1000),
+  ];
+  for (const job of jobs) {
+    job.unref();
+  }
+
   app.addHook("onClose", async () => {
+    for (const job of jobs) {
+      clearInterval(job);
+    }
+    storage.close();
     await hub.close();
     await database.close();
     redis.disconnect();
@@ -117,6 +183,8 @@ export async function buildServer(config: Config): Promise<FastifyInstance> {
   await app.register(livekitWebhookRoutes(livekit, moderation), { prefix: "/api" });
   await app.register(meetingRoutes(livekit, lobby, moderation), { prefix: "/api" });
   await app.register(networkRoutes, { prefix: "/api" });
+  await app.register(chatRoutes(chat), { prefix: "/api" });
+  await app.register(workspaceRoutes({ contacts, presence, calls, notifications }), { prefix: "/api" });
 
   app.get("/api/config", async () => ({ googleSignIn: googleEnabled(config) }));
 

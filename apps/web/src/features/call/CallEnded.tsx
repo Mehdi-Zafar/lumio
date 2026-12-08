@@ -13,7 +13,18 @@ const copy: Record<CallEnd["kind"], { title: string; body: string }> = {
   failed: { title: "Connection lost", body: "" },
 };
 
-export function CallEnded({ end, title, onRejoin }: { end: CallEnd; title: string; onRejoin: () => void }) {
+export function CallEnded({
+  end,
+  title,
+  onRejoin,
+  chatId,
+}: {
+  end: CallEnd;
+  title: string;
+  onRejoin: () => void;
+  /** The meeting chat, for account holders (it persists after the call). */
+  chatId: string | null;
+}) {
   const text = copy[end.kind];
   const body = end.kind === "failed" ? end.message : text.body;
   const canRejoin = end.kind !== "removed";
@@ -30,6 +41,15 @@ export function CallEnded({ end, title, onRejoin }: { end: CallEnd; title: strin
             <Button variant="accent" size="lg" onClick={onRejoin}>
               {end.kind === "duplicate" ? "Use this tab instead" : "Rejoin"}
             </Button>
+          ) : null}
+          {chatId && end.kind !== "removed" ? (
+            <Link
+              to="/chat/$conversationId"
+              params={{ conversationId: chatId }}
+              className="inline-flex min-h-11 items-center rounded-control bg-raised px-5 text-16 font-medium hover:bg-raised-hover"
+            >
+              Open meeting chat
+            </Link>
           ) : null}
           <Link
             to="/"

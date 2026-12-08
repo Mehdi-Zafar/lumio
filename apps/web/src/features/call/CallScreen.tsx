@@ -3,6 +3,7 @@ import { isHostRole, type JoinResponse } from "@lumio/shared";
 import { Button, Spinner } from "@lumio/ui";
 import { Volume2, WifiOff } from "lucide-react";
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { OutgoingCallBanner } from "@/features/calls/OutgoingCallBanner";
 import type { JoinChoices } from "@/features/prejoin/PreJoin";
 import { announce } from "@/lib/announce";
 import { Toaster } from "@/lib/toast";
@@ -11,7 +12,7 @@ import { useAnnotationChannel } from "./annotations";
 import { CallContext, useCallInfo, type CallInfo } from "./call-context";
 import { useCallUi } from "./call-store";
 import { Dock } from "./Dock";
-import { PeoplePanel } from "./PeoplePanel";
+import { SidePanel, useMeetingChatNotices } from "./SidePanel";
 import { Stage } from "./Stage";
 import { TopBar } from "./TopBar";
 import { useDeviceGuard, useHostMuteNotice, useReconnecting } from "./use-call-health";
@@ -22,14 +23,20 @@ import { useLocalControls } from "./use-local-controls";
 import { HandQueueContext, useHandQueueValue, useRole, useRoomParticipants } from "./use-participant-state";
 import { useCallShortcuts } from "./use-shortcuts";
 
-type Props = { join: JoinResponse; choices: JoinChoices; onEnd: (end: CallEnd) => void };
+type Props = { join: JoinResponse; choices: JoinChoices; callId: string | null; onEnd: (end: CallEnd) => void };
 
-export function CallScreen({ join, choices, onEnd }: Props) {
+export function CallScreen({ join, choices, callId, onEnd }: Props) {
   const { room, status } = useCallRoom(join, choices);
   const reported = useRef(false);
   const info = useMemo<CallInfo>(
-    () => ({ code: join.meeting.code, meetingId: join.meeting.id, title: join.meeting.title }),
-    [join.meeting.code, join.meeting.id, join.meeting.title],
+    () => ({
+      code: join.meeting.code,
+      meetingId: join.meeting.id,
+      title: join.meeting.title,
+      conversationId: join.conversationId,
+      callId,
+    }),
+    [join.meeting.code, join.meeting.id, join.meeting.title, join.conversationId, callId],
   );
 
   useEffect(() => {
@@ -69,7 +76,7 @@ export function CallScreen({ join, choices, onEnd }: Props) {
 
 /** The connected call: every hook here can rely on a live room. */
 function InCall() {
-  const { title, code } = useCallInfo();
+  const { title, code, callId } = useCallInfo();
   const participants = useRoomParticipants();
   const hands = useHandQueueValue(participants);
   const { localParticipant } = useLocalParticipant();
@@ -80,6 +87,7 @@ function InCall() {
   const reconnecting = useReconnecting();
 
   useAnnotationChannel(localParticipant.identity);
+  useMeetingChatNotices();
   useHostMuteNotice();
   useDeviceGuard();
 
@@ -90,11 +98,16 @@ function InCall() {
           <div className="flex h-dvh flex-col gap-4 overflow-hidden pad-screen pb-28">
             <TopBar title={title} code={code} />
             {reconnecting ? <ReconnectingBanner /> : null}
+            {callId ? <OutgoingCallBanner callId={callId} /> : null}
             <div className="flex min-h-0 flex-1 gap-4">
               <main className="relative min-h-0 min-w-0 flex-1" aria-label="Meeting stage">
                 <Stage />
               </main>
-              {panel === "people" ? <PanelFrame><PeoplePanel waiting={waiting} /></PanelFrame> : null}
+              {panel ? (
+                <PanelFrame>
+                  <SidePanel tab={panel} waiting={waiting} />
+                </PanelFrame>
+              ) : null}
             </div>
             <AudioUnlock />
             <RoomAudioRenderer />
