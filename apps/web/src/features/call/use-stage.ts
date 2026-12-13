@@ -15,13 +15,15 @@ export type StageModel = {
 
 /** Selects what the stage shows: every camera (or placeholder) plus every screen share, and who is main. */
 export function useStage(): StageModel {
-  const tracks = useTracks(
+  const allTracks = useTracks(
     [
       { source: Track.Source.Camera, withPlaceholder: true },
       { source: Track.Source.ScreenShare, withPlaceholder: false },
     ],
     { onlySubscribed: false },
   );
+  // The transcription agent listens; it has no tile.
+  const tracks = useMemo(() => allTracks.filter((t) => !t.participant.isAgent), [allTracks]);
   const speaking = useSpeakingParticipants();
   const mode = useCallUi((state) => state.layout);
   const pinned = useCallUi((state) => state.pinned);

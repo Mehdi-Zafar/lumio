@@ -23,7 +23,8 @@ function calleeLabel(state: CallState): string {
  */
 export function OutgoingCallBanner({ callId }: { callId: string }) {
   const room = useRoomContext();
-  const remote = useRemoteParticipants();
+  // The transcription agent joining is not someone answering.
+  const remote = useRemoteParticipants().filter((participant) => !participant.isAgent);
   const [state, setState] = useState<CallState | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const answered = remote.length > 0;

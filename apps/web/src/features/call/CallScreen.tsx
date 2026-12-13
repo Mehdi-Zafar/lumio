@@ -4,6 +4,9 @@ import { Button, Spinner } from "@lumio/ui";
 import { Volume2, WifiOff } from "lucide-react";
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { OutgoingCallBanner } from "@/features/calls/OutgoingCallBanner";
+import { Captions, useCaptionChannel } from "@/features/captions/Captions";
+import { ConsentNotice } from "@/features/recording/ConsentNotice";
+import { useConsent } from "@/features/recording/consent-store";
 import type { JoinChoices } from "@/features/prejoin/PreJoin";
 import { announce } from "@/lib/announce";
 import { Toaster } from "@/lib/toast";
@@ -41,6 +44,7 @@ export function CallScreen({ join, choices, callId, onEnd }: Props) {
 
   useEffect(() => {
     useCallUi.getState().reset();
+    useConsent.getState().reset();
   }, []);
 
   useEffect(() => {
@@ -90,6 +94,7 @@ function InCall() {
   useMeetingChatNotices();
   useHostMuteNotice();
   useDeviceGuard();
+  useCaptionChannel();
 
   return (
     <HandQueueContext.Provider value={hands}>
@@ -102,6 +107,7 @@ function InCall() {
             <div className="flex min-h-0 flex-1 gap-4">
               <main className="relative min-h-0 min-w-0 flex-1" aria-label="Meeting stage">
                 <Stage />
+                <Captions />
               </main>
               {panel ? (
                 <PanelFrame>
@@ -110,6 +116,7 @@ function InCall() {
               ) : null}
             </div>
             <AudioUnlock />
+            <ConsentNotice />
             <RoomAudioRenderer />
             <Dock hidden={idle && panel === null} controls={controls} />
           </div>

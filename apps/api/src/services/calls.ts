@@ -145,7 +145,7 @@ export function createCalls(deps: {
       conv.kind === "channel"
         ? `#${conv.name ?? "channel"} call`
         : `${firstName(viewer.name)} and ${firstName(invitees[0]?.name ?? "")}`;
-    const meetingRow = await createMeeting(db, viewer, title);
+    const meetingRow = await createMeeting(db, viewer, { title });
 
     const statuses = await presence.lookup(invitees.map((invitee) => invitee.id));
     const statusOf = new Map(statuses.map((entry) => [entry.userId, entry.status]));

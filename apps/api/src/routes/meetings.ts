@@ -6,8 +6,10 @@ import {
   isHostRole,
   JoinInput,
   MeetingCode,
+  MeetingSettings,
   publicSettings,
   UpdateMeetingSettingsInput,
+  UpdateScheduleInput,
   type JoinResponse,
   type MeetingSummary,
   type WaitingResponse,
@@ -17,14 +19,20 @@ import { z } from "zod";
 import { parse, requireAccount, requireUser, type SessionUser } from "../http";
 import type { LiveKit } from "../livekit";
 import type { Lobby } from "../services/lobby";
+import { buildIcs } from "../services/ics";
 import {
+  cancelMeeting,
   createMeeting,
+  ensurePersonalRoom,
   findMeetingByCode,
   hostNameOf,
   recordJoin,
   roleFor,
   saveSettings,
+  scheduleOf,
   settingsOf,
+  upcomingMeetings,
+  updateSchedule,
   type MeetingRow,
 } from "../services/meetings";
 import type { Moderation } from "../services/moderation";
@@ -38,7 +46,7 @@ type TargetParams = { Params: { code: string; identity: string } };
 
 export function meetingRoutes(livekit: LiveKit, lobby: Lobby, moderation: Moderation): FastifyPluginAsync {
   return async (app) => {
-    const { db, chat, presence } = app.deps;
+    const { db, config, chat, presence, sessions, roomState } = app.deps;
 
     async function loadMeeting(request: FastifyRequest<CodeParams>): Promise<MeetingRow> {
       const code = parse(MeetingCode, request.params.code);
@@ -56,17 +64,22 @@ export function meetingRoutes(livekit: LiveKit, lobby: Lobby, moderation: Modera
     app.post("/meetings", async (request, reply) => {
       const viewer = requireAccount(request);
       const input = parse(CreateMeetingInput, request.body ?? {});
-      const row = await createMeeting(db, viewer, input.title);
+      const settings = MeetingSettings.parse({
+        waitingRoom: input.waitingRoom,
+        passcodeHash: input.passcode ? await hashPasscode(input.passcode) : null,
+      });
+      const row = await createMeeting(db, viewer, { title: input.title, schedule: input.schedule, settings });
       return reply.code(201).send({ id: row.id, code: row.code, title: row.title });
     });
 
     app.get<CodeParams>("/meetings/:code", async (request) => {
       const row = await loadMeeting(request);
       const viewer = request.sessionUser;
-      const [hostName, present, viewerRole] = await Promise.all([
+      const [hostName, present, viewerRole, recording] = await Promise.all([
         hostNameOf(db, row),
         livekit.presentNames(row.id),
         viewer ? roleFor(db, row, viewer) : Promise.resolve(null),
+        roomState.isRecording(row.id),
       ]);
       const summary: MeetingSummary = {
         id: row.id,
@@ -78,8 +91,58 @@ export function meetingRoutes(livekit: LiveKit, lobby: Lobby, moderation: Modera
         viewerRole,
         isHost: viewerRole === "host",
         settings: publicSettings(settingsOf(row)),
+        kind: row.kind,
+        schedule: scheduleOf(row),
+        cancelled: row.cancelledAt !== null,
+        recording,
       };
       return summary;
+    });
+
+    // ----- Scheduling and personal rooms --------------------------------------------------------------
+
+    async function requireOwner(request: FastifyRequest<CodeParams>): Promise<MeetingRow> {
+      const viewer = requireAccount(request);
+      const row = await loadMeeting(request);
+      if (row.hostId !== viewer.id) {
+        throw new AppError("forbidden", "Only the host can change this meeting.");
+      }
+      return row;
+    }
+
+    app.patch<CodeParams>("/meetings/:code/schedule", async (request) => {
+      const row = await requireOwner(request);
+      await updateSchedule(db, row, parse(UpdateScheduleInput, request.body));
+      return { ok: true };
+    });
+
+    app.delete<CodeParams>("/meetings/:code", async (request) => {
+      await cancelMeeting(db, await requireOwner(request));
+      return { ok: true };
+    });
+
+    /** A calendar file for a scheduled meeting. Anyone with the link can add it; it never holds the passcode. */
+    app.get<CodeParams>("/meetings/:code/calendar.ics", async (request, reply) => {
+      const row = await loadMeeting(request);
+      const schedule = scheduleOf(row);
+      if (!schedule || row.cancelledAt) {
+        throw new AppError("not_found", "This meeting has no calendar entry.");
+      }
+      const url = `${config.APP_ORIGIN.replace(/\/$/, "")}/m/${row.code}`;
+      return reply
+        .header("content-type", "text/calendar; charset=utf-8")
+        .header("content-disposition", `attachment; filename="lumio-${row.code}.ics"`)
+        .send(buildIcs({ uid: row.id, title: row.title, url, schedule }));
+    });
+
+    app.get("/me/room", async (request) => {
+      const viewer = requireAccount(request);
+      return { code: await ensurePersonalRoom(db, viewer) };
+    });
+
+    app.get("/me/upcoming", async (request) => {
+      const viewer = requireAccount(request);
+      return { meetings: await upcomingMeetings(db, viewer) };
     });
 
     app.post<CodeParams>(
@@ -89,6 +152,9 @@ export function meetingRoutes(livekit: LiveKit, lobby: Lobby, moderation: Modera
         const viewer = requireUser(request);
         const input = parse(JoinInput, request.body);
         const row = await loadMeeting(request);
+        if (row.cancelledAt) {
+          throw new AppError("forbidden", "This meeting was cancelled.");
+        }
         const settings = settingsOf(row);
         const role = await roleFor(db, row, viewer);
         const host = isHostRole(role);
@@ -222,7 +288,7 @@ export function meetingRoutes(livekit: LiveKit, lobby: Lobby, moderation: Modera
         next.passcodeHash = input.passcode === null ? null : await hashPasscode(input.passcode);
         await lobby.resetPasscodePasses(row.id);
       }
-      await saveSettings(db, row.id, next);
+      await saveSettings(db, row, next);
       await moderation.applySettingsToRoom({ ...row, settings: next }, next);
       if (input.allowChat !== undefined) {
         await chat.meetingSettingsChanged(row.id);
@@ -241,6 +307,7 @@ export function meetingRoutes(livekit: LiveKit, lobby: Lobby, moderation: Modera
       await moderation.act(row, role, request.params.identity, action);
       if (action.action === "remove") {
         await chat.removeFromMeetingChat(row.id, request.params.identity);
+        await sessions.markRemoved(row.id, request.params.identity);
       }
       return { ok: true };
     });

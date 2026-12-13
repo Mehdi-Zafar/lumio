@@ -82,8 +82,8 @@ export function AppServices() {
   const account = !isGuest(session.data);
   return (
     <>
-      <ChatSync key={user.id} userId={user.id} followAll={account} />
-      {account ? <AccountServices key={user.id} userId={user.id} /> : null}
+      <ChatSync key={`chat-${user.id}`} userId={user.id} followAll={account} />
+      {account ? <AccountServices key={`account-${user.id}`} userId={user.id} /> : null}
     </>
   );
 }

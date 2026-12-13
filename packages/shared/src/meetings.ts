@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MeetingSchedule } from "./schedule";
 
 /** Meeting codes look like "kqd-mvwx-pta": lowercase letters without ambiguous characters. */
 export const MEETING_CODE_ALPHABET = "abcdefghjkmnpqrstuvwxyz";
@@ -53,6 +54,8 @@ export const MeetingSettings = z.object({
   allowUnmute: z.boolean().default(true),
   /** When false, only hosts and co-hosts can post in the meeting chat. */
   allowChat: z.boolean().default(true),
+  /** Live captions and a saved transcript. Off until a host turns it on, and again after each run. */
+  transcription: z.boolean().default(false),
 });
 export type MeetingSettings = z.infer<typeof MeetingSettings>;
 
@@ -82,8 +85,28 @@ export type UpdateMeetingSettingsInput = z.infer<typeof UpdateMeetingSettingsInp
 
 export const CreateMeetingInput = z.object({
   title: MeetingTitle.optional(),
+  /** Present for a scheduled meeting; absent for one that starts now. */
+  schedule: MeetingSchedule.optional(),
+  waitingRoom: z.boolean().optional(),
+  passcode: Passcode.optional(),
 });
 export type CreateMeetingInput = z.infer<typeof CreateMeetingInput>;
+
+export const MeetingKind = z.enum(["instant", "scheduled", "personal"]);
+export type MeetingKind = z.infer<typeof MeetingKind>;
+
+export const UpdateScheduleInput = z.object({ title: MeetingTitle.optional(), schedule: MeetingSchedule.optional() });
+export type UpdateScheduleInput = z.infer<typeof UpdateScheduleInput>;
+
+export const ScheduledMeeting = z.object({
+  code: z.string(),
+  title: z.string(),
+  isHost: z.boolean(),
+  schedule: MeetingSchedule,
+  /** The next occurrence that has not finished yet. */
+  nextStartsAt: z.string(),
+});
+export type ScheduledMeeting = z.infer<typeof ScheduledMeeting>;
 
 export const MeetingSummary = z.object({
   id: z.string(),
@@ -97,6 +120,12 @@ export const MeetingSummary = z.object({
   viewerRole: ParticipantRole.nullable(),
   isHost: z.boolean(),
   settings: PublicMeetingSettings,
+  kind: MeetingKind,
+  schedule: MeetingSchedule.nullable(),
+  /** A cancelled meeting cannot be joined. */
+  cancelled: z.boolean(),
+  /** Being recorded right now. */
+  recording: z.boolean(),
 });
 export type MeetingSummary = z.infer<typeof MeetingSummary>;
 

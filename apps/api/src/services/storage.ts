@@ -60,7 +60,10 @@ export function createStorage(config: Config) {
     await task.done();
   }
 
-  async function downloadUrl(key: string, options: { fileName: string; contentType: string; inline: boolean }): Promise<string> {
+  async function downloadUrl(
+    key: string,
+    options: { fileName: string; contentType: string; inline: boolean; expiresInSeconds?: number },
+  ): Promise<string> {
     const disposition = `${options.inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(options.fileName)}`;
     return getSignedUrl(
       signer,
@@ -70,7 +73,7 @@ export function createStorage(config: Config) {
         ResponseContentDisposition: disposition,
         ResponseContentType: options.contentType,
       }),
-      { expiresIn: DOWNLOAD_LINK_SECONDS },
+      { expiresIn: options.expiresInSeconds ?? DOWNLOAD_LINK_SECONDS },
     );
   }
 

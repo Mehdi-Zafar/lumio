@@ -1,4 +1,4 @@
-import { describePresent, DisplayName, type MeetingSummary } from "@lumio/shared";
+import { describePresent, describeRecurrence, DisplayName, nextOccurrence, type MeetingSummary } from "@lumio/shared";
 import { Avatar, Button, Chip, cn, SelectField, Spinner, TextField, tileColorClass } from "@lumio/ui";
 import type { LocalAudioTrack, LocalVideoTrack } from "livekit-client";
 import { Mic, MicOff, Sparkles, Video, VideoOff } from "lucide-react";
@@ -12,6 +12,7 @@ import { useAudioLevel } from "@/features/media/use-audio-level";
 import { supportsOutputSelection, useDevices } from "@/features/media/use-devices";
 import { usePreviewTracks } from "@/features/media/use-preview-tracks";
 import { VideoPreview } from "@/features/media/VideoPreview";
+import { formatWhen } from "@/lib/format";
 
 export type JoinChoices = {
   displayName: string;
@@ -166,6 +167,7 @@ export function PreJoin({ summary, askName, defaultName, joining, error, needsPa
         <p className="text-16 text-muted" aria-live="polite">
           {describePresent(summary.present)}
         </p>
+        <ScheduleLine summary={summary} />
 
         {askName ? (
           <TextField
@@ -219,12 +221,40 @@ export function PreJoin({ summary, askName, defaultName, joining, error, needsPa
 
         <NetworkStatus result={network} />
         <FormError message={error} />
+        <ConsentLine recording={summary.recording} transcription={summary.settings.transcription} />
 
         <Button type="submit" variant="accent" size="lg" loading={joining} className="w-full">
           Join meeting
         </Button>
       </form>
     </main>
+  );
+}
+
+function ScheduleLine({ summary }: { summary: MeetingSummary }) {
+  if (!summary.schedule) {
+    return null;
+  }
+  const next = nextOccurrence(summary.schedule, new Date());
+  const repeats = describeRecurrence(summary.schedule);
+  return (
+    <p className="text-14 text-muted">
+      Scheduled for {formatWhen(next ?? new Date(summary.schedule.startsAt))}
+      {repeats ? ` · ${repeats}` : ""}
+    </p>
+  );
+}
+
+/** Said before joining, so nobody is recorded without knowing. */
+function ConsentLine({ recording, transcription }: { recording: boolean; transcription: boolean }) {
+  if (!recording && !transcription) {
+    return null;
+  }
+  const what = recording && transcription ? "recorded and transcribed" : recording ? "recorded" : "transcribed";
+  return (
+    <p role="note" className="rounded-card border border-accent bg-surface px-4 py-3 text-14">
+      This meeting is being {what}. If you join, you will be included.
+    </p>
   );
 }
 

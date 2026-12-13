@@ -32,7 +32,7 @@ import {
   type SearchResult,
   type SendMessageInput,
 } from "@lumio/shared";
-import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import type { z } from "zod";
 import type { SessionUser } from "../http";
 import type { RealtimeHub } from "../realtime/hub";
@@ -606,6 +606,25 @@ export function createChat(db: Database, hub: RealtimeHub, storage: Storage, not
     return { messages: await hydrate(before.rows), hasMoreBefore: before.more, hasMoreAfter: false };
   }
 
+  /** Meeting chat sent between two moments, for a meeting page. Empty if the viewer is not in the chat. */
+  async function meetingMessages(meetingId: string, viewer: SessionUser, from: Date, to: Date | null): Promise<Message[]> {
+    const id = await meetingConversationId(meetingId);
+    if (!id || !(await isMember(id, viewer.id))) {
+      return [];
+    }
+    const conditions = [eq(message.conversationId, id), gte(message.createdAt, from)];
+    if (to) {
+      conditions.push(lt(message.createdAt, to));
+    }
+    const rows = await db
+      .select()
+      .from(message)
+      .where(and(...conditions))
+      .orderBy(asc(message.createdAt))
+      .limit(1000);
+    return hydrate(rows);
+  }
+
   async function getMessage(conversationId: string, messageId: string, viewer: SessionUser): Promise<Message> {
     await requireMember(conversationId, viewer);
     const found = await messageById(messageId);
@@ -987,6 +1006,7 @@ export function createChat(db: Database, hub: RealtimeHub, storage: Storage, not
     meetingConversationId,
     removeFromMeetingChat,
     meetingSettingsChanged,
+    meetingMessages,
     openDm,
     createChannel,
     browseChannels,

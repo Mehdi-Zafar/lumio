@@ -13,9 +13,10 @@ const participantEvents = [
   RoomEvent.ConnectionStateChanged,
 ];
 
-/** All participants, re-rendering on joins, leaves, name, metadata and attribute changes. */
+/** Everyone in the call (not the transcription agent), re-rendering on joins, leaves, name, metadata and attribute changes. */
 export function useRoomParticipants(): Participant[] {
-  return useParticipants({ updateOnlyOn: participantEvents });
+  const all = useParticipants({ updateOnlyOn: participantEvents });
+  return useMemo(() => all.filter((participant) => !participant.isAgent), [all]);
 }
 
 /** The server-assigned role of a participant (live: it changes when someone is made co-host). */

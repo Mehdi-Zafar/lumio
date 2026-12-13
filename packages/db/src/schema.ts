@@ -1,7 +1,7 @@
 // All tables live in this file so drizzle-kit sees one schema. Columns are camelCase in TypeScript and
 // snake_case in Postgres (casing: "snake_case").
 import { sql } from "drizzle-orm";
-import { boolean, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { bigint, boolean, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, type AnyPgColumn } from "drizzle-orm/pg-core";
 
 const createdAt = () => timestamp({ withTimezone: true }).notNull().defaultNow();
 const updatedAt = () =>
@@ -84,6 +84,7 @@ export const verification = pgTable(
 
 export const meetingKind = pgEnum("meeting_kind", ["instant", "scheduled", "personal"]);
 export const meetingStatus = pgEnum("meeting_status", ["open", "live", "ended"]);
+export const recurrence = pgEnum("recurrence", ["none", "daily", "weekdays", "weekly", "biweekly", "monthly"]);
 export const participantRole = pgEnum("participant_role", ["host", "cohost", "participant", "guest"]);
 
 export const meeting = pgTable(
@@ -103,8 +104,35 @@ export const meeting = pgTable(
     createdAt: createdAt(),
     startedAt: timestamp({ withTimezone: true }),
     endedAt: timestamp({ withTimezone: true }),
+    /** Set for scheduled meetings: the first occurrence. Repeats keep its wall-clock time in `timeZone`. */
+    scheduledStart: timestamp({ withTimezone: true }),
+    durationMinutes: integer(),
+    recurrence: recurrence(),
+    timeZone: text(),
+    cancelledAt: timestamp({ withTimezone: true }),
   },
-  (table) => [uniqueIndex("meeting_code_idx").on(table.code), index("meeting_host_idx").on(table.hostId)],
+  (table) => [
+    // A personal room keeps one code across many meetings, only one of which is not over.
+    uniqueIndex("meeting_code_idx").on(table.code).where(sql`${table.kind} <> 'personal'`),
+    uniqueIndex("meeting_personal_code_idx").on(table.code).where(sql`${table.kind} = 'personal' and ${table.status} <> 'ended'`),
+    index("meeting_code_lookup_idx").on(table.code, table.createdAt),
+    index("meeting_host_idx").on(table.hostId),
+  ],
+);
+
+/** Each account's permanent room. Every use of it is its own meeting row, so chat and history never mix. */
+export const personalRoom = pgTable(
+  "personal_room",
+  {
+    userId: text()
+      .primaryKey()
+      .references(() => user.id, { onDelete: "cascade" }),
+    code: text().notNull(),
+    /** MeetingSettings carried into the next use of the room. */
+    settings: jsonb().notNull().default(sql`'{}'::jsonb`),
+    createdAt: createdAt(),
+  },
+  (table) => [uniqueIndex("personal_room_code_idx").on(table.code)],
 );
 
 /** One row per join session, used for history, roles and "who is here". */
@@ -375,4 +403,93 @@ export const notification = pgTable(
     readAt: timestamp({ withTimezone: true }),
   },
   (table) => [index("notification_user_idx").on(table.userId, table.createdAt)],
+);
+// ---------------------------------------------------------------------------------------------
+// Sessions, recordings and transcripts
+// ---------------------------------------------------------------------------------------------
+
+/** One run of a meeting room, from the first connection to the last. A meeting page shows one session. */
+export const meetingSession = pgTable(
+  "meeting_session",
+  {
+    id: text().primaryKey(),
+    meetingId: text()
+      .notNull()
+      .references(() => meeting.id, { onDelete: "cascade" }),
+    /** LiveKit's id for this run of the room. */
+    roomSid: text().notNull(),
+    startedAt: createdAt(),
+    endedAt: timestamp({ withTimezone: true }),
+  },
+  (table) => [uniqueIndex("session_room_sid_idx").on(table.roomSid), index("session_meeting_idx").on(table.meetingId, table.startedAt)],
+);
+
+/** Who actually connected during a session. This is what grants access to its recording and transcript. */
+export const sessionAttendee = pgTable(
+  "session_attendee",
+  {
+    sessionId: text()
+      .notNull()
+      .references(() => meetingSession.id, { onDelete: "cascade" }),
+    userId: text()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    displayName: text().notNull(),
+    isGuest: boolean().notNull().default(false),
+    joinedAt: createdAt(),
+    leftAt: timestamp({ withTimezone: true }),
+    /** A host removed them; they lose access to the meeting page. */
+    removedAt: timestamp({ withTimezone: true }),
+  },
+  (table) => [primaryKey({ columns: [table.sessionId, table.userId] }), index("attendee_user_idx").on(table.userId)],
+);
+
+export const recordingStatus = pgEnum("recording_status", ["starting", "recording", "processing", "ready", "failed"]);
+
+export const recording = pgTable(
+  "recording",
+  {
+    id: text().primaryKey(),
+    meetingId: text()
+      .notNull()
+      .references(() => meeting.id, { onDelete: "cascade" }),
+    sessionId: text()
+      .notNull()
+      .references(() => meetingSession.id, { onDelete: "cascade" }),
+    /** Null until the recorder accepts the job. */
+    egressId: text(),
+    status: recordingStatus().notNull().default("starting"),
+    startedById: text().references(() => user.id, { onDelete: "set null" }),
+    storageKey: text().notNull(),
+    sizeBytes: bigint({ mode: "number" }),
+    durationMs: integer(),
+    /** When the first frame was written; transcript lines are placed relative to this. */
+    startedAt: timestamp({ withTimezone: true }),
+    createdAt: createdAt(),
+    endedAt: timestamp({ withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("recording_egress_idx").on(table.egressId),
+    /** At most one recording runs per meeting. */
+    uniqueIndex("recording_active_idx")
+      .on(table.meetingId)
+      .where(sql`${table.status} in ('starting', 'recording')`),
+    index("recording_session_idx").on(table.sessionId),
+  ],
+);
+
+export const transcriptSegment = pgTable(
+  "transcript_segment",
+  {
+    id: text().primaryKey(),
+    sessionId: text()
+      .notNull()
+      .references(() => meetingSession.id, { onDelete: "cascade" }),
+    userId: text().references(() => user.id, { onDelete: "set null" }),
+    speakerName: text().notNull(),
+    text: text().notNull(),
+    startedAt: timestamp({ withTimezone: true }).notNull(),
+    endedAt: timestamp({ withTimezone: true }).notNull(),
+  },
+  (table) => [index("transcript_session_idx").on(table.sessionId, table.startedAt)],
 );

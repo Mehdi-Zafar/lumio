@@ -85,11 +85,12 @@ test.describe("phase 3: ringing calls", () => {
     const bilal = await newAccount(browser, "Bilal Khan");
     const hina = await newAccount(browser, "Hina Noor");
     await page.goto("/chat/contacts");
-    for (const email of [bilal.email, hina.email]) {
+    for (const [index, email] of [bilal.email, hina.email].entries()) {
       await page.getByLabel("Add a contact by email").fill(email);
       await page.getByRole("button", { name: "Add contact" }).click();
+      // The form clears when the request returns; typing the next address before then would lose it.
+      await expect(page.getByTestId("contact")).toHaveCount(index + 1);
     }
-    await expect(page.getByTestId("contact")).toHaveCount(2);
     const name = `standup-${Date.now()}`;
     await page.getByRole("button", { name: "New channel" }).click();
     const dialog = page.getByRole("dialog", { name: "New channel" });

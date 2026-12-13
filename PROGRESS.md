@@ -149,3 +149,75 @@ Decisions D24–D32 in `docs/decisions.md`.
 - There is no channel rename, archive or member removal; the UI supports join, leave and adding members.
 - On phones, a toast briefly covers part of the conversation header.
 
+## Phase 4: Scheduling, recording, captions, transcript, meeting page — done, with no all-green e2e run
+
+Built at the user's request. The build stops here again: Phases 5–8 are not started.
+
+### Verified (run, passing)
+- `pnpm typecheck`, `pnpm lint`: clean. `pnpm test`: ui 15, shared 16, web 22, agent 4, api 33 (all passing).
+- The phase goal, "a recording plays back with its transcript", in real browsers through the real SFU, Egress,
+  agent and speech-to-text (`e2e/recording.spec.ts`): consent notice for a guest and for a late joiner; a
+  recording indicator; captions with the spoken words; a chat message; host ends the meeting; the meeting page
+  plays the video, lists the transcript, seeks on click and marks the line, searches transcript and chat; on a
+  phone width the transcript comes before the chat; an attendee can open and play it; an outsider cannot; the
+  host deletes transcript and recording.
+- `e2e/scheduling.spec.ts`: schedule a weekly meeting, download the `.ics`, change its time, see it on the
+  pre-join screen, cancel it; a personal room keeps its link.
+- Screenshots reviewed (light): meeting page on desktop and phone, captions with indicators in a call.
+
+### End-to-end results (read before trusting "done")
+- The recording test passed twice, the second time after the last change to application code. Its last three
+  runs failed: the laptop was on battery, short of memory and running the whole stack plus the test browsers.
+  In the last one the agent log shows job runners timing out and speech detection running far slower than real
+  time, and the second spoken sentence never reached the transcript.
+- The last full run (`chromium` and `mobile`): 19 passed, 4 failed, 1 skipped, in 35 minutes. Failed: the
+  recording test, the direct-message call, and two host-control tests.
+- Those three non-recording tests then passed (3 of 3) with speech-to-text and Egress stopped.
+- No single run has passed everything. To confirm on a quieter machine: `pnpm infra:up`, `pnpm db:migrate`,
+  `pnpm e2e --project=chromium --project=mobile`, on mains power with other applications closed.
+- Not reviewed: dark-theme screenshots of the new screens.
+
+### Fixes made during Phase 4 verification
+- Server-side recording had never worked locally: Egress's Chrome could not send media to `127.0.0.1`, so every
+  job ended "Start signal not received" (D40).
+- Each meeting page showed no chat: a session counted as coming after itself (microseconds in Postgres,
+  milliseconds in JavaScript). Covered by an API test.
+- Transcript lines still being transcribed when a meeting ended, or when a speaker left, were lost.
+- Transcription could silently never start when the agent worker was busy; the API now dispatches again.
+- A recording that failed to start just lost its indicator; everyone is now told nothing was saved.
+- Speech-to-text took every CPU core for each sentence, which stopped Egress's Chrome from starting
+  (`WHISPER__CPU_THREADS=2`).
+- Two sibling components shared a React key in `AppServices` (from Phase 3).
+- A race in the Phase 3 channel-call test (second contact typed before the first request returned).
+- The built API never started (`Cannot find package 'postgres'`): the bundle left it external, but the API did
+  not list it as a dependency. The built API and agent were both started after the fix.
+
+### Setup
+- `pnpm infra:up` now also runs speech-to-text. The image is about 3 GB and downloads a ~150 MB model on first
+  start. `pnpm db:migrate` applies `0004`. `pnpm dev` also starts the agent.
+- New `.env` settings: `S3_EGRESS_ENDPOINT`, `STT_PROVIDER`, `STT_BASE_URL`, `STT_API_KEY`, `STT_MODEL`,
+  `STT_LANGUAGE` (see `.env.example`). An empty `STT_PROVIDER` hides captions and transcripts.
+- A hosted speech provider works by pointing `STT_BASE_URL`, `STT_API_KEY` and `STT_MODEL` at any service with
+  the OpenAI transcription API. Not tried: no credentials.
+
+### Known gaps (honest)
+- Speech-to-text quality and delay were checked only with one clear synthetic English voice on the small
+  `base` model. Real accents, noise, overlapping speakers and other languages are untested, and one
+  `STT_LANGUAGE` applies to the whole server.
+- Recording is CPU heavy. On an 8-core laptop also running the test browsers, speech detection fell behind,
+  captions lagged and sentences were missing from the transcript. Nothing tells the people in the call when this
+  happens. Production should run Egress, the agent and speech-to-text on their own machines.
+- Transcript times come from when the agent hears speech, so under heavy load they drift later than the video.
+- The CI workflow now starts Egress and speech-to-text but has never run: there is no GitHub remote.
+- Meeting page search covers one meeting at a time. Guests cannot open meeting pages.
+- Single occurrences of a repeating meeting cannot be moved or skipped. The `.ics` file describes clock changes
+  for three years. Calendar files were parsed by tests but not imported into a calendar app.
+- Recordings are never deleted automatically (no retention setting), and cannot be downloaded as a button.
+- Firefox, Safari and real phones are untested for playback and capture.
+- The API exits if Redis stays unreachable: `realtime/hub.ts` does not handle a failed subscribe or publish
+  (present since Phase 2).
+- Dev-environment notes: on Windows, stopping `pnpm --filter @lumio/agent dev` (or the API's) can leave child
+  processes running, and a second agent then competes for jobs. Docker Desktop's IPv6 forwarding once stopped
+  answering, so everything using `localhost` hung while `127.0.0.1` worked; restarting Docker fixed it.
+
+Decisions D33–D41 in `docs/decisions.md`.

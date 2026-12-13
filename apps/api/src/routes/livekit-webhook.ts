@@ -1,12 +1,12 @@
 import type { FastifyPluginAsync } from "fastify";
-import type { LiveKit } from "../livekit";
+import { isPerson, type LiveKit } from "../livekit";
 import type { Moderation } from "../services/moderation";
 import { findMeetingById, markParticipantLeft, markRoomFinished, markRoomStarted } from "../services/meetings";
 
 /** Receives signed LiveKit webhooks (room and participant lifecycle) and keeps meeting history current. */
 export function livekitWebhookRoutes(livekit: LiveKit, moderation: Moderation): FastifyPluginAsync {
   return async (app) => {
-    const { db, calls, presence } = app.deps;
+    const { db, calls, presence, sessions, recordings, transcription } = app.deps;
     app.addContentTypeParser("application/webhook+json", { parseAs: "string" }, (_request, body, done) =>
       done(null, body),
     );
@@ -18,31 +18,55 @@ export function livekitWebhookRoutes(livekit: LiveKit, moderation: Moderation): 
       } catch {
         return reply.code(401).send({ error: { code: "unauthorized", message: "Invalid webhook signature." } });
       }
+      // Recorder events name no room at the top level.
+      if (event.egressInfo) {
+        await recordings.handleEgress(event.egressInfo);
+        request.log.info({ event: event.event, room: event.egressInfo.roomName }, "livekit webhook");
+        return reply.code(200).send({ ok: true });
+      }
       const roomName = event.room?.name;
       if (!roomName) {
         return reply.code(200).send({ ok: true });
       }
+      const roomSid = event.room?.sid;
+      // Recorders and agents come and go without being attendees or counting as the call being answered.
+      const person = event.participant && isPerson(event.participant) ? event.participant : null;
       switch (event.event) {
         case "room_started":
           await markRoomStarted(db, roomName);
+          if (roomSid) {
+            await sessions.ensure(roomName, roomSid);
+          }
           break;
         case "room_finished":
+          await transcription.roomFinishing(roomName);
           await markRoomFinished(db, roomName);
+          if (roomSid) {
+            await sessions.close(roomSid);
+          }
           await calls.roomFinished(roomName);
           break;
         case "participant_joined":
-          if (event.participant?.identity) {
-            await calls.participantJoined(roomName, event.participant.identity);
+          if (person?.identity) {
+            const session = roomSid ? await sessions.ensure(roomName, roomSid) : null;
+            if (session) {
+              await sessions.attendeeJoined(session.id, person.identity, person.name || person.identity);
+            }
+            await calls.participantJoined(roomName, person.identity);
           }
           break;
         case "participant_left":
-          if (event.participant?.identity) {
-            const connectedAt = new Date(Number(event.participant.joinedAtMs));
-            await markParticipantLeft(db, roomName, event.participant.identity, connectedAt);
-            await presence.changed(event.participant.identity);
+          if (person?.identity) {
+            const session = roomSid ? await sessions.ensure(roomName, roomSid) : null;
+            if (session) {
+              await sessions.attendeeLeft(session.id, person.identity);
+            }
+            const connectedAt = new Date(Number(person.joinedAtMs));
+            await markParticipantLeft(db, roomName, person.identity, connectedAt);
+            await presence.changed(person.identity);
             const row = await findMeetingById(db, roomName);
             if (row) {
-              const promoted = await moderation.handleDeparture(row, event.participant.identity);
+              const promoted = await moderation.handleDeparture(row, person.identity);
               if (promoted) {
                 request.log.info({ room: roomName }, "promoted a co-host after the hosts left");
               }

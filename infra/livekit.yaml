@@ -8,6 +8,9 @@ rtc:
   use_external_ip: false
   # Browsers on the host reach the SFU through Docker's port mapping on 127.0.0.1.
   node_ip: 127.0.0.1
+  # Also offer the container's own address: Egress (same network namespace) cannot send media to 127.0.0.1,
+  # so without this every recording fails with "Start signal not received".
+  advertise_internal_ip: true
 redis:
   address: redis:6379
 keys:

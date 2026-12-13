@@ -1,7 +1,7 @@
 import { isHostRole, MeetingCode, type JoinResponse, type JoinResult, type MeetingSummary, type WaitingResponse } from "@lumio/shared";
 import { Spinner } from "@lumio/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { createFileRoute, notFound } from "@tanstack/react-router";
+import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CallEnded } from "@/features/call/CallEnded";
 import { CallScreen } from "@/features/call/CallScreen";
@@ -161,10 +161,24 @@ function MeetingPage() {
     return (
       <CallEnded
         end={stage.end}
+        code={code}
         title={summary.data.title}
         chatId={askName ? null : stage.conversationId}
         onRejoin={() => setStage({ kind: "prejoin" })}
       />
+    );
+  }
+  if (summary.data.cancelled) {
+    return (
+      <main className="grid min-h-dvh place-items-center pad-screen">
+        <div className="flex max-w-sm flex-col items-center gap-4 text-center">
+          <h1 className="text-22">This meeting was cancelled</h1>
+          <p className="text-muted">{summary.data.hostName} cancelled {summary.data.title}.</p>
+          <Link to="/" className="font-medium text-accent-text underline-offset-4 hover:underline">
+            Go home
+          </Link>
+        </div>
+      </main>
     );
   }
   if (stage.kind === "waiting") {

@@ -62,6 +62,7 @@ export const topics = {
 export const DATA_TOPICS = {
   reaction: "lumio.reaction",
   annotation: "lumio.annotation",
+  caption: "lumio.caption",
 } as const;
 
 export const REACTION_EMOJI = ["👍", "👏", "😂", "❤️", "🎉", "😮"] as const;

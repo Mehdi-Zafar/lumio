@@ -15,6 +15,7 @@ import { livekitWebhookRoutes } from "./routes/livekit-webhook";
 import { chatRoutes } from "./routes/chat";
 import { meetingRoutes } from "./routes/meetings";
 import { networkRoutes } from "./routes/network";
+import { recordingRoutes } from "./routes/recordings";
 import { workspaceRoutes } from "./routes/workspace";
 import { wsRoutes } from "./routes/ws";
 import { RealtimeHub } from "./realtime/hub";
@@ -26,7 +27,11 @@ import { findMeetingById, roleFor } from "./services/meetings";
 import { createModeration, type Moderation } from "./services/moderation";
 import { createNotifications, type Notifications } from "./services/notifications";
 import { createPresence, type PresenceService } from "./services/presence";
+import { createRecordings, type Recordings } from "./services/recordings";
+import { createRoomState, type RoomStates } from "./services/room-state";
+import { createSessions, type Sessions } from "./services/sessions";
 import { createStorage, type Storage } from "./services/storage";
+import { createTranscription, type Transcription } from "./services/transcription";
 
 export type AppDeps = {
   config: Config;
@@ -44,6 +49,10 @@ export type AppDeps = {
   presence: PresenceService;
   contacts: Contacts;
   calls: Calls;
+  sessions: Sessions;
+  roomState: RoomStates;
+  recordings: Recordings;
+  transcription: Transcription;
 };
 
 declare module "fastify" {
@@ -82,6 +91,10 @@ export async function buildServer(config: Config): Promise<FastifyInstance> {
   const presence = createPresence(database.db, redis, hub);
   const contacts = createContacts(database.db, presence);
   const calls = createCalls({ db: database.db, hub, chat, notifications, presence, ringSeconds: config.CALL_RING_SECONDS });
+  const sessions = createSessions(database.db);
+  const roomState = createRoomState(database.db, livekit);
+  const recordings = createRecordings({ db: database.db, config, livekit, storage, sessions, roomState, log: app.log });
+  const transcription = createTranscription({ db: database.db, redis, config, livekit, sessions, roomState });
   hub.usePresence({
     connect: presence.connect,
     disconnect: presence.disconnect,
@@ -119,14 +132,24 @@ export async function buildServer(config: Config): Promise<FastifyInstance> {
     presence,
     contacts,
     calls,
+    sessions,
+    roomState,
+    recordings,
+    transcription,
   });
   app.decorateRequest("sessionUser", null);
 
-  // Background jobs: ring timeouts every few seconds, abandoned uploads hourly. Both are safe on several instances.
+  // Background jobs: ring timeouts every few seconds, recordings whose webhooks were lost and missing
+  // transcription agents every 15 seconds, abandoned uploads hourly.
+  // All are safe on several instances.
   const jobs = [
     setInterval(() => {
       calls.sweep().catch((error: unknown) => app.log.warn({ err: error instanceof Error ? error.message : error }, "call sweep failed"));
     }, 3000),
+    setInterval(() => {
+      recordings.reconcile().catch((error: unknown) => app.log.warn({ err: error instanceof Error ? error.message : error }, "recording check failed"));
+      transcription.recover().catch((error: unknown) => app.log.warn({ err: error instanceof Error ? error.message : error }, "transcription check failed"));
+    }, 15_000),
     setInterval(() => {
       chat.cleanupOrphanFiles().catch((error: unknown) => app.log.warn({ err: error instanceof Error ? error.message : error }, "file cleanup failed"));
     }, 60 * 60 * 1000),
@@ -183,10 +206,11 @@ export async function buildServer(config: Config): Promise<FastifyInstance> {
   await app.register(livekitWebhookRoutes(livekit, moderation), { prefix: "/api" });
   await app.register(meetingRoutes(livekit, lobby, moderation), { prefix: "/api" });
   await app.register(networkRoutes, { prefix: "/api" });
+  await app.register(recordingRoutes, { prefix: "/api" });
   await app.register(chatRoutes(chat), { prefix: "/api" });
   await app.register(workspaceRoutes({ contacts, presence, calls, notifications }), { prefix: "/api" });
 
-  app.get("/api/config", async () => ({ googleSignIn: googleEnabled(config) }));
+  app.get("/api/config", async () => ({ googleSignIn: googleEnabled(config), transcription: transcription.available }));
 
   return app;
 }

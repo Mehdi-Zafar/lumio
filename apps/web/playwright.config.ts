@@ -1,4 +1,13 @@
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
+
+// The servers read the root .env themselves; tests need it to know whether transcription is configured.
+const envFile = fileURLToPath(new URL("../../.env", import.meta.url));
+if (existsSync(envFile)) {
+  process.loadEnvFile(envFile);
+}
+const transcription = process.env.STT_PROVIDER === "openai-compatible";
 
 const webPort = Number(process.env.E2E_WEB_PORT ?? 5173);
 const baseURL = process.env.E2E_BASE_URL ?? `http://localhost:${webPort}`;
@@ -47,5 +56,9 @@ export default defineConfig({
           reuseExistingServer: true,
           timeout: 60_000,
         },
+        // The transcription agent; its health check answers once the worker is up.
+        ...(transcription
+          ? [{ command: "pnpm --filter @lumio/agent dev", url: "http://localhost:8081", reuseExistingServer: true, timeout: 60_000 }]
+          : []),
       ],
 });

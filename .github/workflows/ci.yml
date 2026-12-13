@@ -12,11 +12,12 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - name: Start infrastructure (Postgres, Redis, LiveKit, S3)
-        run: docker compose up -d postgres redis livekit s3 --wait
+      # The speech-to-text image is about 3 GB and fetches its model on first start, hence the long wait.
+      - name: Start infrastructure (Postgres, Redis, LiveKit, Egress, S3, speech-to-text)
+        run: docker compose up -d --wait --wait-timeout 900
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:

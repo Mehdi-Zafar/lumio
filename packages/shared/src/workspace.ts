@@ -136,5 +136,9 @@ export const MeetingHistoryEntry = z.object({
   joinedAt: z.string(),
   leftAt: z.string().nullable(),
   status: z.string(),
+  /** The latest run of this meeting that the viewer attended, which has a meeting page. */
+  sessionId: z.string().nullable(),
+  hasRecording: z.boolean(),
+  hasTranscript: z.boolean(),
 });
 export type MeetingHistoryEntry = z.infer<typeof MeetingHistoryEntry>;

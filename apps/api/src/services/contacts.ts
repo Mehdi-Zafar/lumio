@@ -4,6 +4,14 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import type { SessionUser } from "../http";
 import type { PresenceService } from "./presence";
 
+/** The newest run of a meeting (correlated to the outer `meeting` row) that this person connected to. */
+const latestAttendedSession = (userId: string) => sql`
+  select s.id from meeting_session s
+  join session_attendee a on a.session_id = s.id and a.user_id = ${userId} and a.removed_at is null
+  where s.meeting_id = meeting.id
+  order by s.started_at desc
+  limit 1`;
+
 export function createContacts(db: Database, presence: PresenceService) {
   /**
    * Of `ids`, the people whose presence `viewerId` may see: contacts (either direction) and anyone sharing a
@@ -72,6 +80,9 @@ export function createContacts(db: Database, presence: PresenceService) {
         joinedAt: sql<Date>`max(${meetingParticipant.joinedAt})`,
         leftAt: sql<Date | null>`max(${meetingParticipant.leftAt})`,
         conversationId: sql<string | null>`(select c.id from conversation c where c.meeting_id = ${meeting.id})`,
+        sessionId: sql<string | null>`(${latestAttendedSession(viewer.id)})`,
+        hasRecording: sql<boolean>`exists(select 1 from recording r where r.session_id = (${latestAttendedSession(viewer.id)}) and r.status <> 'failed')`,
+        hasTranscript: sql<boolean>`exists(select 1 from transcript_segment t where t.session_id = (${latestAttendedSession(viewer.id)}))`,
       })
       .from(meetingParticipant)
       .innerJoin(meeting, eq(meeting.id, meetingParticipant.meetingId))
@@ -85,6 +96,9 @@ export function createContacts(db: Database, presence: PresenceService) {
       title: row.title,
       status: row.status,
       conversationId: row.conversationId,
+      sessionId: row.sessionId,
+      hasRecording: row.hasRecording,
+      hasTranscript: row.hasTranscript,
       joinedAt: new Date(row.joinedAt).toISOString(),
       leftAt: row.leftAt ? new Date(row.leftAt).toISOString() : null,
     }));

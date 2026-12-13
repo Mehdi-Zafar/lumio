@@ -19,6 +19,7 @@ import { Route as ChatConversationIdRouteImport } from './routes/chat.$conversat
 import { Route as ChatContactsRouteImport } from './routes/chat.contacts'
 import { Route as ChatSearchRouteImport } from './routes/chat.search'
 import { Route as MCodeRouteImport } from './routes/m.$code'
+import { Route as RecapSessionIdRouteImport } from './routes/recap.$sessionId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -70,6 +71,11 @@ const MCodeRoute = MCodeRouteImport.update({
   path: '/m/$code',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RecapSessionIdRoute = RecapSessionIdRouteImport.update({
+  id: '/recap/$sessionId',
+  path: '/recap/$sessionId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -81,6 +87,7 @@ export interface FileRoutesByFullPath {
   '/chat/contacts': typeof ChatContactsRoute
   '/chat/search': typeof ChatSearchRoute
   '/m/$code': typeof MCodeRoute
+  '/recap/$sessionId': typeof RecapSessionIdRoute
   '/chat/': typeof ChatIndexRoute
 }
 export interface FileRoutesByTo {
@@ -92,6 +99,7 @@ export interface FileRoutesByTo {
   '/chat/contacts': typeof ChatContactsRoute
   '/chat/search': typeof ChatSearchRoute
   '/m/$code': typeof MCodeRoute
+  '/recap/$sessionId': typeof RecapSessionIdRoute
   '/chat': typeof ChatIndexRoute
 }
 export interface FileRoutesById {
@@ -105,6 +113,7 @@ export interface FileRoutesById {
   '/chat/contacts': typeof ChatContactsRoute
   '/chat/search': typeof ChatSearchRoute
   '/m/$code': typeof MCodeRoute
+  '/recap/$sessionId': typeof RecapSessionIdRoute
   '/chat/': typeof ChatIndexRoute
 }
 export interface FileRouteTypes {
@@ -119,6 +128,7 @@ export interface FileRouteTypes {
     | '/chat/contacts'
     | '/chat/search'
     | '/m/$code'
+    | '/recap/$sessionId'
     | '/chat/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -130,6 +140,7 @@ export interface FileRouteTypes {
     | '/chat/contacts'
     | '/chat/search'
     | '/m/$code'
+    | '/recap/$sessionId'
     | '/chat'
   id:
     | '__root__'
@@ -142,6 +153,7 @@ export interface FileRouteTypes {
     | '/chat/contacts'
     | '/chat/search'
     | '/m/$code'
+    | '/recap/$sessionId'
     | '/chat/'
   fileRoutesById: FileRoutesById
 }
@@ -152,6 +164,7 @@ export interface RootRouteChildren {
   SignUpRoute: typeof SignUpRoute
   StyleguideRoute: typeof StyleguideRoute
   MCodeRoute: typeof MCodeRoute
+  RecapSessionIdRoute: typeof RecapSessionIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -226,6 +239,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MCodeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/recap/$sessionId': {
+      id: '/recap/$sessionId'
+      path: '/recap/$sessionId'
+      fullPath: '/recap/$sessionId'
+      preLoaderRoute: typeof RecapSessionIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -252,6 +272,7 @@ const rootRouteChildren: RootRouteChildren = {
   SignUpRoute: SignUpRoute,
   StyleguideRoute: StyleguideRoute,
   MCodeRoute: MCodeRoute,
+  RecapSessionIdRoute: RecapSessionIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

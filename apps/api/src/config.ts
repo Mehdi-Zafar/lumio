@@ -48,6 +48,20 @@ const ConfigSchema = z.object({
     .enum(["true", "false", "1", "0"])
     .default("true")
     .transform((value) => value === "true" || value === "1"),
+  /**
+   * S3 endpoint as the recorder (LiveKit Egress) reaches it, when that differs from S3_ENDPOINT, e.g.
+   * `http://s3:9000` when Egress runs in Docker and the API runs on the host.
+   */
+  S3_EGRESS_ENDPOINT: z.string().optional(),
+
+  /**
+   * Speech-to-text used by the transcription agent. "none" hides captions and transcripts; the agent reads
+   * the matching STT_* settings.
+   */
+  STT_PROVIDER: z
+    .enum(["", "none", "openai-compatible"])
+    .default("none")
+    .transform((value) => (value === "" ? "none" : value)),
 
   /** How long an incoming call rings before it counts as missed. */
   CALL_RING_SECONDS: z.coerce.number().int().min(5).max(120).default(30),

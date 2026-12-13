@@ -52,6 +52,31 @@ services:
       - ./infra/s3.json:/etc/s3.json:ro
     ports: ["9000:9000"]
 
+  # Speech-to-text for captions and transcripts: faster-whisper behind the OpenAI transcription API, on CPU.
+  # The agent only speaks that API, so a hosted provider works by changing STT_* in .env (see docs/decisions.md).
+  stt:
+    image: ghcr.io/speaches-ai/speaches:latest-cpu
+    ports: ["127.0.0.1:8010:8000"]
+    environment:
+      WHISPER__COMPUTE_TYPE: int8
+      # Left unlimited it takes every core for each sentence, which can stop the recorder's browser from starting.
+      WHISPER__CPU_THREADS: "2"
+      ENABLE_UI: "false"
+      STT_MODEL: Systran/faster-whisper-base
+    volumes: [sttmodels:/home/ubuntu/.cache/huggingface/hub]
+    # Models are installed through the server's own API; this does it once it is up (about 150 MB the first time).
+    command:
+      - sh
+      - -c
+      - >-
+        (until curl -sf -X POST http://localhost:8000/v1/models/$$STT_MODEL > /dev/null; do sleep 5; done) &
+        exec uvicorn --factory speaches.main:create_app
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8000/v1/models/$$STT_MODEL > /dev/null"]
+      interval: 10s
+      retries: 60
+
 volumes:
   pgdata:
   s3data:
+  sttmodels:

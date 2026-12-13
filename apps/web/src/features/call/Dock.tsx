@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { DropdownMenu, Popover } from "radix-ui";
 import { useState, type ReactNode } from "react";
+import { RecordingMenuItems } from "@/features/recording/RecordingMenuItems";
 import { api, ApiError } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { useMediaQuery } from "@/lib/use-media-query";
@@ -297,6 +298,7 @@ function MoreMenu({
             </DropdownMenu.RadioGroup>
 
             <DropdownMenu.Separator className="my-1 h-px bg-line" />
+            <RecordingMenuItems itemClass={itemClass} />
             {compact ? null : (
               <DropdownMenu.CheckboxItem className={itemClass} checked={pushToTalk} onCheckedChange={setPushToTalk}>
                 <span className="grid size-4 place-items-center">

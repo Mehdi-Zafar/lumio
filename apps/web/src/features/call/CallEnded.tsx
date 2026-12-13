@@ -1,5 +1,8 @@
+import type { SessionRef } from "@lumio/shared";
 import { Button } from "@lumio/ui";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { api } from "@/lib/api";
 import type { CallEnd } from "./use-call-room";
 
 const copy: Record<CallEnd["kind"], { title: string; body: string }> = {
@@ -18,8 +21,10 @@ export function CallEnded({
   title,
   onRejoin,
   chatId,
+  code,
 }: {
   end: CallEnd;
+  code: string;
   title: string;
   onRejoin: () => void;
   /** The meeting chat, for account holders (it persists after the call). */
@@ -28,6 +33,14 @@ export function CallEnded({
   const text = copy[end.kind];
   const body = end.kind === "failed" ? end.message : text.body;
   const canRejoin = end.kind !== "removed";
+  // Account holders can open the page of the run they were just in (chatId is null for guests).
+  const sessions = useQuery({
+    queryKey: ["meeting-sessions", code],
+    queryFn: async () => (await api<{ sessions: SessionRef[] }>(`/meetings/${code}/sessions`)).sessions,
+    enabled: chatId !== null && end.kind !== "removed",
+    staleTime: 0,
+  });
+  const latest = sessions.data?.[0];
   return (
     <main className="grid min-h-dvh place-items-center pad-screen">
       <div className="flex max-w-md flex-col items-center gap-5 text-center">
@@ -41,6 +54,15 @@ export function CallEnded({
             <Button variant="accent" size="lg" onClick={onRejoin}>
               {end.kind === "duplicate" ? "Use this tab instead" : "Rejoin"}
             </Button>
+          ) : null}
+          {latest ? (
+            <Link
+              to="/recap/$sessionId"
+              params={{ sessionId: latest.id }}
+              className="inline-flex min-h-11 items-center rounded-control bg-raised px-5 text-16 font-medium hover:bg-raised-hover"
+            >
+              Open meeting page
+            </Link>
           ) : null}
           {chatId && end.kind !== "removed" ? (
             <Link

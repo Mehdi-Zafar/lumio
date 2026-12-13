@@ -163,3 +163,52 @@ once. The server stores the `clientId` with a unique index per author, so a retr
 original message instead of a duplicate. A failed send stays in the list with Retry. The timeline is a
 bidirectional infinite query (`before`, `after`, `around` cursors), so search results and mention notifications
 can open the conversation at that message.
+
+**D33. A meeting page is one run of a room, and attendance opens it.** A `meeting_session` is created per LiveKit
+room run, keyed by the room's sid so webhooks, the recorder and the agent agree even out of order. Only people
+(not agents or recorders) become attendees. The host can open every run; anyone else only the runs they were in,
+and not one they were removed from. Guests cannot open meeting pages: a guest session is not a durable identity.
+Outsiders get 404, not 403. The page's chat is the meeting chat written during that run.
+
+**D34. A repeating meeting is one row; occurrences are computed.** The schedule stores the first start, length,
+time zone and a fixed set of repeats. Repeats keep the wall-clock time in that zone, so daylight-saving changes do
+not move a 09:00 meeting. The `.ics` file carries the same rule with a `VTIMEZONE` covering three years of clock
+changes. Cancelling sets `cancelledAt` and keeps past meeting pages. Single occurrences cannot be moved or skipped.
+
+**D35. A personal room is a permanent code, and each use is a new meeting.** `personal_room` holds the code and
+remembered settings. When the last meeting on that code has ended, the next visit creates a fresh meeting row, so
+chat, recordings, admissions and removals never carry over to the next guests. The code is therefore unique only
+among non-personal meetings and among live personal ones.
+
+**D36. Recording is one composited MP4 per recording, made by LiveKit Egress.** Grid layout, 720p30, written
+straight to S3. A partial unique index allows one active recording per meeting. Egress webhooks move it through
+starting → recording → processing → ready or failed, and a 15 s job polls Egress for any whose webhook was lost.
+Playback is an access-checked redirect to a presigned link valid for 4 hours, longer than the 5 minutes of D27
+because a player keeps requesting ranges while someone watches and seeks. A copied link works until it expires.
+
+**D37. Room metadata says what is being captured, and people are told first.** Only the server writes
+`{recording, transcription, recordingFailed}`. It is published before Egress starts and before the agent is
+dispatched. Everyone, late joiners and guests included, gets a dialog with a way to leave, a notice on the
+pre-join screen, and an indicator for as long as capture runs. A recording that fails is announced, so nobody
+believes a meeting was saved when it was not.
+
+**D38. Transcription is an opt-in LiveKit Agents worker behind a provider-neutral speech interface.** The agent is
+registered by name, so it joins only rooms the API dispatches it to. It subscribes to microphones only, cuts
+speech into sentences with Silero VAD and sends each to an OpenAI-compatible transcription endpoint. Locally that
+is Speaches with faster-whisper `base` on CPU, so no key is needed and audio stays on the machine; a hosted
+provider is a matter of `STT_*` settings. Captions travel on a data channel and browsers accept them only from
+agent participants. If transcription is on and no agent is present or on its way, the API dispatches again.
+
+**D39. The agent delivers transcript lines with a LiveKit agent token.** The API accepts
+`/api/internal/meetings/:id/transcript` only with a server-signed token carrying the agent grant for that room,
+which browser tokens never have, so no extra shared secret is needed. Line ids are chosen by the agent, so retries
+are stored once. Lines are accepted while transcription is on, and for 2 minutes after it is switched off or the
+meeting ends, because a busy speech service can lag.
+
+**D40. Local recording needs LiveKit to advertise two addresses.** Browsers reach the SFU on `127.0.0.1`. Egress
+runs in LiveKit's network namespace, but its Chrome will not send media to loopback, so LiveKit also advertises
+the container address (`advertise_internal_ip`). Egress uploads to `S3_EGRESS_ENDPOINT`, the storage address as
+seen from inside Docker.
+
+**D41. The meeting page searches in the browser.** The page already holds the run's transcript (at most 20,000
+lines) and chat, so filtering there is instant and needs no index. Search across meetings is not offered.
