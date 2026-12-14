@@ -1,9 +1,15 @@
-import { useLocalParticipant, useRoomContext } from "@livekit/components-react";
+import { useLocalParticipant } from "@livekit/components-react";
 import { isHostRole, REACTION_EMOJI } from "@lumio/shared";
 import { Button, cn } from "@lumio/ui";
 import {
+  BarChart3,
   Check,
   Hand,
+  ListChecks,
+  NotebookPen,
+  PenLine,
+  DoorOpen,
+  Undo2,
   LayoutGrid,
   MessageSquare,
   Mic,
@@ -22,10 +28,12 @@ import {
 import { DropdownMenu, Popover } from "radix-ui";
 import { useState, type ReactNode } from "react";
 import { RecordingMenuItems } from "@/features/recording/RecordingMenuItems";
+import { useRoomState } from "@/features/recording/room-state";
+import { useSideRooms } from "@/features/side-rooms/use-side-room";
 import { api, ApiError } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { useMediaQuery } from "@/lib/use-media-query";
-import { useCallInfo } from "./call-context";
+import { useCallInfo, useCallRooms } from "./call-context";
 import { useCallUi, type LayoutMode } from "./call-store";
 import { DeviceSettingsDialog } from "./DeviceSettingsDialog";
 import { MeetingSettingsDialog } from "./MeetingSettingsDialog";
@@ -45,7 +53,8 @@ const layouts: Array<{ value: LayoutMode; label: string }> = [
 
 /** Floating, centered control dock. It fades when idle and comes back on movement or keyboard focus. */
 export function Dock({ hidden, controls }: { hidden: boolean; controls: Controls }) {
-  const room = useRoomContext();
+  // Leaving always means leaving the meeting, even from inside a breakout room.
+  const { main } = useCallRooms();
   const compact = useMediaQuery("(max-width: 639px)");
   const sendReaction = useReactionChannel();
   const { localParticipant } = useLocalParticipant();
@@ -109,7 +118,7 @@ export function Dock({ hidden, controls }: { hidden: boolean; controls: Controls
           aria-label="Leave"
           icon={<PhoneOff aria-hidden className="size-5" />}
           className="shrink-0"
-          onClick={() => void room.disconnect()}
+          onClick={() => void main.disconnect()}
         >
           {compact ? null : "Leave"}
         </Button>
@@ -207,6 +216,13 @@ function MoreMenu({
   const setPushToTalk = useCallUi((state) => state.setPushToTalk);
   const togglePanel = useCallUi((state) => state.togglePanel);
   const chatUnread = useCallUi((state) => state.chatUnread);
+  const board = useCallUi((state) => state.board);
+  const setBoard = useCallUi((state) => state.setBoard);
+  const announceBoard = useCallUi((state) => state.announceBoard);
+  const setBreakoutsDialog = useCallUi((state) => state.setBreakoutsDialog);
+  const { breakouts } = useRoomState();
+  const side = useSideRooms();
+  const assigned = breakouts?.rooms.find((room) => room.id === breakouts.assignments[localParticipant.identity]);
   const [dialog, setDialog] = useState<"devices" | "meeting" | null>(null);
 
   async function endForAll() {
@@ -279,6 +295,48 @@ function MoreMenu({
               <Users aria-hidden className="size-4" />
               People
             </DropdownMenu.Item>
+            <DropdownMenu.Item className={itemClass} onSelect={() => togglePanel("notes")}>
+              <NotebookPen aria-hidden className="size-4" />
+              Notes
+            </DropdownMenu.Item>
+            <DropdownMenu.Item className={itemClass} onSelect={() => togglePanel("agenda")}>
+              <ListChecks aria-hidden className="size-4" />
+              Agenda
+            </DropdownMenu.Item>
+            <DropdownMenu.Item className={itemClass} onSelect={() => togglePanel("activities")}>
+              <BarChart3 aria-hidden className="size-4" />
+              Polls and Q&A
+            </DropdownMenu.Item>
+            <DropdownMenu.Item
+              className={itemClass}
+              onSelect={() => {
+                setBoard(!board);
+                if (!board) {
+                  announceBoard?.();
+                }
+              }}
+            >
+              <PenLine aria-hidden className="size-4" />
+              {board ? "Close whiteboard" : "Whiteboard"}
+            </DropdownMenu.Item>
+            {isHostRole(role) ? (
+              <DropdownMenu.Item className={itemClass} onSelect={() => setBreakoutsDialog(true)}>
+                <DoorOpen aria-hidden className="size-4" />
+                Breakout rooms
+              </DropdownMenu.Item>
+            ) : null}
+            {assigned && side.active?.ref.id !== assigned.id ? (
+              <DropdownMenu.Item className={itemClass} onSelect={() => void side.join({ kind: "breakout", id: assigned.id })}>
+                <DoorOpen aria-hidden className="size-4" />
+                Join {assigned.name}
+              </DropdownMenu.Item>
+            ) : null}
+            {side.active?.ref.kind === "breakout" ? (
+              <DropdownMenu.Item className={itemClass} onSelect={() => void side.leave()}>
+                <Undo2 aria-hidden className="size-4" />
+                Return to main room
+              </DropdownMenu.Item>
+            ) : null}
 
             <DropdownMenu.Label className="px-3 pb-1 pt-2 text-12 text-muted">
               <LayoutGrid aria-hidden className="mr-1.5 inline size-3.5" />

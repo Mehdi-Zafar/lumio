@@ -212,3 +212,40 @@ seen from inside Docker.
 
 **D41. The meeting page searches in the browser.** The page already holds the run's transcript (at most 20,000
 lines) and chat, so filtering there is instant and needs no index. Search across meetings is not offered.
+
+**D42. Breakout rooms and huddles are extra media rooms, and nobody leaves the meeting to use one.** Each is its
+own LiveKit room (`side~<meeting>~<kind>~<id>`). The person stays connected to the meeting and connects a second
+`Room`, so host controls, chat, notes, polls and the way back all keep working, and returning is instant. The cost
+is a second connection while away. In the app, `useCallRooms()` names the meeting room and the room the
+microphone goes to.
+
+**D43. The server, not the browser, keeps a person's media out of the meeting while they are away.** Their
+metadata records `away`, and their permissions in the meeting are narrowed to match: nothing at all from a
+breakout room, everything but the microphone from a huddle. LiveKit reads an empty list of sources as "any
+source", so publishing is switched off outright when no source is left. The narrowing survives role and setting
+changes, because permissions are always computed in one place.
+
+**D44. A huddle is audio only and by invitation.** Cameras stay on the meeting, which plays quietly (a quarter of
+its volume) for those in the huddle. The token for a huddle can publish a microphone and nothing else.
+
+**D45. Breakout rooms are not recorded or transcribed, and share the meeting's chat, notes and whiteboard.**
+The recorder and agent stay in the meeting room, and people are told this when invited. Which rooms exist lives in
+Redis and reaches the call through room metadata. The notes, chat and whiteboard of the meeting are how rooms
+report back.
+
+**D46. Polls, questions and the agenda are server records, changed over REST.** They need one truth about who
+voted, what is closed and what time it is. They belong to one run of a meeting, and only people in the call can
+read or change them. After a change the server sends a notice on a data channel; browsers ignore any notice that
+has a sender, so a participant cannot forge an invitation or a poll. Votes are anonymous: names are never sent.
+
+**D47. One shared document per run holds the notes and the whiteboard.** Yjs, served by Hocuspocus inside the API
+on `/ws/collab` (cookie and Origin checked, as for `/ws`), stored in Postgres and relayed between API instances
+through Redis. Only people in the call can connect, access is rechecked while they are connected, and a removed
+person is disconnected. A stored document past 5 MB becomes read-only. Notes have one block for the meeting and
+one per agenda item.
+
+**D48. The whiteboard accepts drawings and text, and loads nothing from other sites.** Each shape is one entry in
+a shared map and the higher version wins, so two people editing different shapes never collide. Images, embedded
+web pages and the drawing library's online shape collections are not offered, and other types of shape are
+ignored if received. Shapes may carry links, which the library sanitises. The library's fonts are served by the
+app itself.

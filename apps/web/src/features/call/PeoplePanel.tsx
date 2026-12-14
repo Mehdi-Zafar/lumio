@@ -1,10 +1,12 @@
 import { useLocalParticipant, useParticipantInfo, useTrackMutedIndicator } from "@livekit/components-react";
-import { isHostRole, type HostAction, type ParticipantRole, type WaitingParticipant } from "@lumio/shared";
+import { isHostRole, parseParticipantMetadata, type HostAction, type ParticipantRole, type WaitingParticipant } from "@lumio/shared";
 import { Avatar, Button, Chip, cn } from "@lumio/ui";
 import { Track, type Participant } from "livekit-client";
-import { Hand, MicOff, MoreVertical } from "lucide-react";
+import { Hand, Headphones, MicOff, MoreVertical } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useState } from "react";
+import { useRoomState } from "@/features/recording/room-state";
+import { useSideRooms } from "@/features/side-rooms/use-side-room";
 import { api, ApiError } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { useCallInfo } from "./call-context";
@@ -139,19 +141,35 @@ function LowerHandButton({ identity, name }: { identity: string; name: string })
 }
 
 function PersonRow({ participant, viewerRole, handOrder }: { participant: Participant; viewerRole: ParticipantRole; handOrder: number | undefined }) {
-  const { name, identity } = useParticipantInfo({ participant });
+  const { name, identity, metadata } = useParticipantInfo({ participant });
   const role = useRole(participant);
+  const away = parseParticipantMetadata(metadata)?.away;
+  const { breakouts } = useRoomState();
+  const awayLabel = !away
+    ? null
+    : away.kind === "huddle"
+      ? "In a huddle"
+      : (breakouts?.rooms.find((room) => room.id === away.id)?.name ?? "Breakout room");
   const mic = useTrackMutedIndicator({ participant, source: Track.Source.Microphone });
   const label = roleLabel[role];
   const displayName = name || identity || participant.identity;
   const canModerate = isHostRole(viewerRole) && !participant.isLocal && role !== "host";
 
   return (
-    <li className="flex min-h-12 items-center gap-3 rounded-control px-2 hover:bg-raised" data-testid="person-row" data-identity={identity}>
-      <Avatar name={displayName} size="sm" className="bg-raised" />
-      <span className="min-w-0 flex-1 truncate text-14">
-        {displayName}
-        {participant.isLocal ? <span className="text-muted"> (You)</span> : null}
+    <li className="flex min-h-12 items-center gap-2 rounded-control px-2 py-1 hover:bg-raised" data-testid="person-row" data-identity={identity}>
+      <Avatar name={displayName} size="sm" className="mr-1 bg-raised" />
+      {/* Labels sit under the name, so the name keeps its room beside the buttons. */}
+      <span className="flex min-w-0 flex-1 flex-col items-start gap-1">
+        <span className="max-w-full truncate text-14">
+          {displayName}
+          {participant.isLocal ? <span className="text-muted"> (You)</span> : null}
+        </span>
+        {label || awayLabel ? (
+          <span className="flex max-w-full flex-wrap gap-1">
+            {label ? <Chip className={cn(role === "guest" && "text-muted")}>{label}</Chip> : null}
+            {awayLabel ? <Chip className="text-accent-text">{awayLabel}</Chip> : null}
+          </span>
+        ) : null}
       </span>
       {handOrder !== undefined ? (
         <span className="flex items-center gap-1 text-13 text-accent-text" aria-label={`Hand raised, number ${handOrder}`}>
@@ -159,10 +177,43 @@ function PersonRow({ participant, viewerRole, handOrder }: { participant: Partic
           {handOrder}
         </span>
       ) : null}
-      {label ? <Chip className={cn(role === "guest" && "text-muted")}>{label}</Chip> : null}
       {mic.isMuted ? <MicOff aria-label="Muted" className="size-4 shrink-0 text-muted" /> : null}
+      {!participant.isLocal && away?.kind !== "breakout" ? <HuddleButton identity={participant.identity} name={displayName} /> : null}
       {canModerate ? <PersonMenu participant={participant} role={role} name={displayName} muted={mic.isMuted} handRaised={handOrder !== undefined} /> : null}
     </li>
+  );
+}
+
+/** Starts a private huddle with someone, or brings them into the one you are in. */
+function HuddleButton({ identity, name }: { identity: string; name: string }) {
+  const { code } = useCallInfo();
+  const { active, busy, join } = useSideRooms();
+  if (active?.ref.kind === "breakout") {
+    return null;
+  }
+
+  async function invite() {
+    try {
+      const { huddleId } = await api<{ huddleId: string }>(`/meetings/${code}/huddles`, {
+        method: "POST",
+        body: { identity, ...(active ? { huddleId: active.ref.id } : {}) },
+      });
+      await join({ kind: "huddle", id: huddleId });
+    } catch (error) {
+      toast(error instanceof ApiError ? error.message : "Could not start the huddle.", "warning");
+    }
+  }
+
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      disabled={busy}
+      aria-label={active ? `Invite ${name} to the huddle` : `Start a side huddle with ${name}`}
+      title="Side huddle"
+      icon={<Headphones aria-hidden className="size-4" />}
+      onClick={() => void invite()}
+    />
   );
 }
 

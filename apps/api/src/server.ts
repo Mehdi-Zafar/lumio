@@ -17,9 +17,14 @@ import { meetingRoutes } from "./routes/meetings";
 import { networkRoutes } from "./routes/network";
 import { recordingRoutes } from "./routes/recordings";
 import { workspaceRoutes } from "./routes/workspace";
+import { activityRoutes } from "./routes/activities";
+import { sideRoomRoutes } from "./routes/side-rooms";
 import { wsRoutes } from "./routes/ws";
 import { RealtimeHub } from "./realtime/hub";
+import { createActivities, type ActivitiesService } from "./services/activities";
 import { createCalls, type Calls } from "./services/calls";
+import { createCollab, type Collab } from "./services/collab";
+import { createInCall } from "./services/in-call";
 import { createChat, type Chat } from "./services/chat";
 import { createContacts, type Contacts } from "./services/contacts";
 import { createLobby, type Lobby } from "./services/lobby";
@@ -30,6 +35,7 @@ import { createPresence, type PresenceService } from "./services/presence";
 import { createRecordings, type Recordings } from "./services/recordings";
 import { createRoomState, type RoomStates } from "./services/room-state";
 import { createSessions, type Sessions } from "./services/sessions";
+import { createSideRooms, type SideRooms } from "./services/side-rooms";
 import { createStorage, type Storage } from "./services/storage";
 import { createTranscription, type Transcription } from "./services/transcription";
 
@@ -53,6 +59,9 @@ export type AppDeps = {
   roomState: RoomStates;
   recordings: Recordings;
   transcription: Transcription;
+  activities: ActivitiesService;
+  collab: Collab;
+  sideRooms: SideRooms;
 };
 
 declare module "fastify" {
@@ -92,9 +101,19 @@ export async function buildServer(config: Config): Promise<FastifyInstance> {
   const contacts = createContacts(database.db, presence);
   const calls = createCalls({ db: database.db, hub, chat, notifications, presence, ringSeconds: config.CALL_RING_SECONDS });
   const sessions = createSessions(database.db);
-  const roomState = createRoomState(database.db, livekit);
+  const roomState = createRoomState(database.db, livekit, redis);
   const recordings = createRecordings({ db: database.db, config, livekit, storage, sessions, roomState, log: app.log });
   const transcription = createTranscription({ db: database.db, redis, config, livekit, sessions, roomState });
+  const activities = createActivities(database.db);
+  const sideRooms = createSideRooms({ redis, livekit, moderation, publishState: roomState.publish });
+  const collab = createCollab({ db: database.db, redisUrl: config.REDIS_URL, livekit, log: app.log });
+  const inCall = createInCall(database.db, livekit, sessions);
+  // Removal from a meeting closes that person's shared documents on every instance.
+  hub.onRevoked((userId, topic) => {
+    if (topic.startsWith("doc:")) {
+      collab.kick(userId);
+    }
+  });
   hub.usePresence({
     connect: presence.connect,
     disconnect: presence.disconnect,
@@ -136,6 +155,9 @@ export async function buildServer(config: Config): Promise<FastifyInstance> {
     roomState,
     recordings,
     transcription,
+    activities,
+    collab,
+    sideRooms,
   });
   app.decorateRequest("sessionUser", null);
 
@@ -163,6 +185,7 @@ export async function buildServer(config: Config): Promise<FastifyInstance> {
       clearInterval(job);
     }
     storage.close();
+    await collab.close();
     await hub.close();
     await database.close();
     redis.disconnect();
@@ -199,14 +222,17 @@ export async function buildServer(config: Config): Promise<FastifyInstance> {
     }
   });
 
-  await app.register(websocket, { options: { maxPayload: 64 * 1024 } });
-  await app.register(wsRoutes(hub));
+  // Shared documents can send a large first sync; the app socket checks its own, much smaller, limit.
+  await app.register(websocket, { options: { maxPayload: 1_048_576 } });
+  await app.register(wsRoutes(hub, collab));
   await app.register(healthRoutes, { prefix: "/api" });
   await app.register(authRoutes(auth), { prefix: "/api" });
   await app.register(livekitWebhookRoutes(livekit, moderation), { prefix: "/api" });
   await app.register(meetingRoutes(livekit, lobby, moderation), { prefix: "/api" });
   await app.register(networkRoutes, { prefix: "/api" });
   await app.register(recordingRoutes, { prefix: "/api" });
+  await app.register(activityRoutes(inCall), { prefix: "/api" });
+  await app.register(sideRoomRoutes(inCall), { prefix: "/api" });
   await app.register(chatRoutes(chat), { prefix: "/api" });
   await app.register(workspaceRoutes({ contacts, presence, calls, notifications }), { prefix: "/api" });
 

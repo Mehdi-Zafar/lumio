@@ -42,6 +42,7 @@ export class RealtimeHub {
   private readonly connections = new Set<Connection>();
   private heartbeat: NodeJS.Timeout | undefined;
   private presence: PresenceHooks | null = null;
+  private readonly revokeListeners: Array<(userId: string, topic: string) => void> = [];
 
   constructor(
     private readonly publisher: Redis,
@@ -69,6 +70,11 @@ export class RealtimeHub {
 
   usePresence(hooks: PresenceHooks): void {
     this.presence = hooks;
+  }
+
+  /** Calls `listener` on every instance when access is withdrawn with `revoke`. */
+  onRevoked(listener: (userId: string, topic: string) => void): void {
+    this.revokeListeners.push(listener);
   }
 
   /** Removes `userId`'s subscription to `topic` on every instance (e.g. after leaving a conversation). */
@@ -189,6 +195,9 @@ export class RealtimeHub {
     }
     if (typeof parsed.userId !== "string" || typeof parsed.topic !== "string") {
       return;
+    }
+    for (const listener of this.revokeListeners) {
+      listener(parsed.userId, parsed.topic);
     }
     for (const connection of this.local.get(parsed.topic) ?? []) {
       if (connection.user.id === parsed.userId) {

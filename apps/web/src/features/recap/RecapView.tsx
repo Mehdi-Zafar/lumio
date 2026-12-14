@@ -8,6 +8,8 @@ import { Attachments } from "@/features/chat/MessageItem";
 import { api, ApiError } from "@/lib/api";
 import { formatDateTime, formatLength } from "@/lib/format";
 import { toast } from "@/lib/toast";
+import { RecapAgenda, RecapPolls, RecapQuestions } from "./RecapActivities";
+import { RecapDocument } from "./RecapDocument";
 import { RecordingPlayer } from "./RecordingPlayer";
 import { TranscriptPanel } from "./TranscriptPanel";
 import { buildLines, currentLineId, matches, type Line } from "./transcript-logic";
@@ -125,6 +127,13 @@ export function RecapView({ recap, me }: { recap: Recap; me: string }) {
           )}
         </section>
       </div>
+
+      <RecapAgenda items={recap.agenda} query={query} />
+      {recap.hasDocument ? (
+        <RecapDocument sessionId={recap.session.id} live={endedAt === null} agenda={recap.agenda} query={query} />
+      ) : null}
+      <RecapPolls polls={recap.polls} query={query} />
+      <RecapQuestions questions={recap.questions} query={query} />
 
       {recap.otherSessions.length > 0 ? (
         <section aria-labelledby="other-heading" className="flex flex-col gap-2">

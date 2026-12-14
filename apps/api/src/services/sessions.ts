@@ -48,7 +48,8 @@ export function createSessions(db: Database) {
       .where(and(eq(sessionAttendee.sessionId, sessionId), eq(sessionAttendee.userId, userId)));
   }
 
-  async function close(roomSid: string): Promise<void> {
+  /** Ends the run of this room and returns the ids of the sessions that were closed. */
+  async function close(roomSid: string): Promise<string[]> {
     const now = new Date();
     const rows = await db
       .update(meetingSession)
@@ -62,6 +63,7 @@ export function createSessions(db: Database) {
         .set({ leftAt: now })
         .where(and(inArray(sessionAttendee.sessionId, ids), isNull(sessionAttendee.leftAt)));
     }
+    return ids;
   }
 
   /** Someone the host removed loses the page of the run they were removed from. */

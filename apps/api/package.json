@@ -17,6 +17,8 @@
     "@aws-sdk/s3-request-presigner": "^3.1186.0",
     "@fastify/rate-limit": "^11.3.0",
     "@fastify/websocket": "^11.3.8",
+    "@hocuspocus/extension-redis": "4.10.0",
+    "@hocuspocus/server": "4.10.0",
     "@lumio/db": "workspace:*",
     "@lumio/shared": "workspace:*",
     "better-auth": "^1.7.29",
@@ -25,13 +27,17 @@
     "ioredis": "^6.1.1",
     "livekit-server-sdk": "^2.20.1",
     "postgres": "^4.2.0",
+    "y-protocols": "1.0.7",
+    "yjs": "13.6.33",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@hocuspocus/provider": "4.10.0",
     "@types/node": "^26.6.11",
     "@types/ws": "^8.18.2",
     "esbuild": "^0.28.2",
     "tsx": "^4.23.15",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "ws": "^8.23.1"
   }
 }

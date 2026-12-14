@@ -63,6 +63,10 @@ export const DATA_TOPICS = {
   reaction: "lumio.reaction",
   annotation: "lumio.annotation",
   caption: "lumio.caption",
+  /** Server notices: polls, questions, agenda changes and huddle invitations. */
+  activity: "lumio.activity",
+  /** Participants telling each other the whiteboard is in use. */
+  board: "lumio.board",
 } as const;
 
 export const REACTION_EMOJI = ["👍", "👏", "😂", "❤️", "🎉", "😮"] as const;

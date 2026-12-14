@@ -43,4 +43,11 @@ pnpm db:generate              # after editing packages/db/src/schema.ts
   transcribed. Publish it before capture starts (D37).
 - A participant is not necessarily a person: filter agents and recorders (`isPerson` on the server, `isAgent` in
   the web app) anywhere people are listed or counted.
+- A person in a breakout room or huddle is connected to two rooms (D42). `useCallRooms()` gives the meeting room
+  (people, chat, room state) and the one the microphone goes to; the `RoomContext` around the stage and dock is the
+  breakout room when in one. New call UI must pick deliberately.
+- What the meeting hears from someone who is away is decided by their server permissions (D43). Change permissions
+  only through `services/moderation.ts`, so that stays true.
+- Notes and whiteboard go through the run's shared document on `/ws/collab`; polls, questions and the agenda go
+  through REST, and only the server announces their changes (D46, D47).
 - Speech-to-text and, later, LLMs sit behind provider-neutral settings; features hide when unconfigured.

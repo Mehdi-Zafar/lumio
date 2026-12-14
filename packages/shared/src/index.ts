@@ -5,3 +5,5 @@ export * from "./chat";
 export * from "./workspace";
 export * from "./schedule";
 export * from "./recording";
+export * from "./activities";
+export * from "./side-rooms";

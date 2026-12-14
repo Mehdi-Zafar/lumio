@@ -46,7 +46,7 @@ type TargetParams = { Params: { code: string; identity: string } };
 
 export function meetingRoutes(livekit: LiveKit, lobby: Lobby, moderation: Moderation): FastifyPluginAsync {
   return async (app) => {
-    const { db, config, chat, presence, sessions, roomState } = app.deps;
+    const { db, config, chat, presence, sessions, roomState, sideRooms, hub } = app.deps;
 
     async function loadMeeting(request: FastifyRequest<CodeParams>): Promise<MeetingRow> {
       const code = parse(MeetingCode, request.params.code);
@@ -308,6 +308,8 @@ export function meetingRoutes(livekit: LiveKit, lobby: Lobby, moderation: Modera
       if (action.action === "remove") {
         await chat.removeFromMeetingChat(row.id, request.params.identity);
         await sessions.markRemoved(row.id, request.params.identity);
+        await sideRooms.expel(row.id, request.params.identity);
+        await hub.revoke(request.params.identity, `doc:${row.id}`);
       }
       return { ok: true };
     });
@@ -328,6 +330,7 @@ export function meetingRoutes(livekit: LiveKit, lobby: Lobby, moderation: Modera
         throw new AppError("forbidden", "Only the host can end the meeting for everyone.");
       }
       await moderation.endForAll(row);
+      await sideRooms.closeAll(row.id);
       return { ok: true };
     });
   };

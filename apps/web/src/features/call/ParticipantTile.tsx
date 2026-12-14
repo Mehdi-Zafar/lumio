@@ -1,4 +1,5 @@
-import { isTrackReference, useIsMuted, useIsSpeaking, VideoTrack, type TrackReferenceOrPlaceholder } from "@livekit/components-react";
+import { isTrackReference, useIsMuted, useIsSpeaking, useParticipantInfo, VideoTrack, type TrackReferenceOrPlaceholder } from "@livekit/components-react";
+import { parseParticipantMetadata } from "@lumio/shared";
 import { Avatar, Chip, cn, tileColorClass } from "@lumio/ui";
 import { Track } from "livekit-client";
 import { Hand, MicOff, MonitorUp, Pin, PinOff } from "lucide-react";
@@ -29,6 +30,9 @@ export function ParticipantTile({ trackRef, className, style, avatarSize = "lg",
   const pinned = useCallUi((state) => state.pinned === key);
   const togglePin = useCallUi((state) => state.togglePin);
 
+  const { metadata } = useParticipantInfo({ participant });
+  const away = parseParticipantMetadata(metadata)?.away;
+  const elsewhere = !away ? null : away.kind === "huddle" ? "in a huddle" : "in a breakout room";
   const isLocal = participant.isLocal;
   const isScreen = trackRef.source === Track.Source.ScreenShare;
   const name = participant.name || participant.identity;
@@ -40,6 +44,7 @@ export function ParticipantTile({ trackRef, className, style, avatarSize = "lg",
     label,
     !isScreen && speaking ? "speaking" : null,
     !isScreen && micMuted ? "muted" : null,
+    !isScreen ? elsewhere : null,
     handPosition ? `hand raised, number ${handPosition} in the queue` : null,
   ]
     .filter(Boolean)
@@ -100,6 +105,7 @@ export function ParticipantTile({ trackRef, className, style, avatarSize = "lg",
           <span className="truncate">
             {label}
             {!isScreen && speaking ? " · speaking" : ""}
+            {!isScreen && elsewhere ? ` · ${elsewhere}` : ""}
           </span>
         </Chip>
       </figcaption>

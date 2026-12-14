@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MeetingSchedule } from "./schedule";
+import { SideRoomRef } from "./side-rooms";
 
 /** Meeting codes look like "kqd-mvwx-pta": lowercase letters without ambiguous characters. */
 export const MEETING_CODE_ALPHABET = "abcdefghjkmnpqrstuvwxyz";
@@ -163,6 +164,8 @@ export const ParticipantMetadata = z.object({
   userId: z.string(),
   /** Host allowed this participant to speak while "allowUnmute" is off. */
   canSpeak: z.boolean().optional(),
+  /** Set while they are in a breakout room or side huddle. */
+  away: SideRoomRef.optional(),
 });
 export type ParticipantMetadata = z.infer<typeof ParticipantMetadata>;
 

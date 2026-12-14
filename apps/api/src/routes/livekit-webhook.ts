@@ -2,11 +2,12 @@ import type { FastifyPluginAsync } from "fastify";
 import { isPerson, type LiveKit } from "../livekit";
 import type { Moderation } from "../services/moderation";
 import { findMeetingById, markParticipantLeft, markRoomFinished, markRoomStarted } from "../services/meetings";
+import { parseSideRoomName } from "../services/side-rooms";
 
 /** Receives signed LiveKit webhooks (room and participant lifecycle) and keeps meeting history current. */
 export function livekitWebhookRoutes(livekit: LiveKit, moderation: Moderation): FastifyPluginAsync {
   return async (app) => {
-    const { db, calls, presence, sessions, recordings, transcription } = app.deps;
+    const { db, calls, presence, sessions, recordings, transcription, sideRooms, activities } = app.deps;
     app.addContentTypeParser("application/webhook+json", { parseAs: "string" }, (_request, body, done) =>
       done(null, body),
     );
@@ -31,6 +32,17 @@ export function livekitWebhookRoutes(livekit: LiveKit, moderation: Moderation): 
       const roomSid = event.room?.sid;
       // Recorders and agents come and go without being attendees or counting as the call being answered.
       const person = event.participant && isPerson(event.participant) ? event.participant : null;
+      // Breakout rooms and huddles belong to a meeting but are not meetings: only departures matter.
+      const side = parseSideRoomName(roomName);
+      if (side) {
+        if (event.event === "participant_left" && person?.identity) {
+          const row = await findMeetingById(db, side.meetingId);
+          if (row) {
+            await sideRooms.disconnected(row, person.identity, side.ref);
+          }
+        }
+        return reply.code(200).send({ ok: true });
+      }
       switch (event.event) {
         case "room_started":
           await markRoomStarted(db, roomName);
@@ -42,8 +54,11 @@ export function livekitWebhookRoutes(livekit: LiveKit, moderation: Moderation): 
           await transcription.roomFinishing(roomName);
           await markRoomFinished(db, roomName);
           if (roomSid) {
-            await sessions.close(roomSid);
+            for (const sessionId of await sessions.close(roomSid)) {
+              await activities.stopAgenda(sessionId);
+            }
           }
+          await sideRooms.closeAll(roomName);
           await calls.roomFinished(roomName);
           break;
         case "participant_joined":
@@ -66,6 +81,10 @@ export function livekitWebhookRoutes(livekit: LiveKit, moderation: Moderation): 
             await presence.changed(person.identity);
             const row = await findMeetingById(db, roomName);
             if (row) {
+              // Leaving the meeting leaves its side rooms, unless they have already come back.
+              if (!(await livekit.findParticipant(row.id, person.identity))) {
+                await sideRooms.expel(row.id, person.identity);
+              }
               const promoted = await moderation.handleDeparture(row, person.identity);
               if (promoted) {
                 request.log.info({ room: roomName }, "promoted a co-host after the hosts left");

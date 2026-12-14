@@ -3,11 +3,13 @@ import { Button, cn } from "@lumio/ui";
 import { ConnectionQuality, ConnectionState } from "livekit-client";
 import { Check, Link2 } from "lucide-react";
 import { useState } from "react";
+import { AgendaPill } from "@/features/activities/AgendaPill";
 import { StatusPills } from "@/features/recording/StatusPills";
 import { announce } from "@/lib/announce";
 import { platform } from "@/platform";
 
-export function TopBar({ title, code }: { title: string; code: string }) {
+/** `connecting` hides what needs the call's data, which is not loaded until the room is joined. */
+export function TopBar({ title, code, connecting = false }: { title: string; code: string; connecting?: boolean }) {
   return (
     <header className="flex min-h-11 items-center justify-between gap-4">
       <div className="flex min-w-0 items-center gap-4">
@@ -15,6 +17,7 @@ export function TopBar({ title, code }: { title: string; code: string }) {
         <h1 className="truncate font-display text-18 font-semibold">{title}</h1>
       </div>
       <div className="flex shrink-0 items-center gap-2 sm:gap-4">
+        {connecting ? null : <AgendaPill />}
         <StatusPills />
         <ConnectionStatus />
         <CopyInvite code={code} />

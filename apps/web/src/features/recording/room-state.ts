@@ -1,11 +1,13 @@
 import { useRoomInfo } from "@livekit/components-react";
 import { parseRoomState, type RoomState } from "@lumio/shared";
+import { useCallRooms } from "@/features/call/call-context";
 import { api, ApiError } from "@/lib/api";
 import { toast } from "@/lib/toast";
 
-/** Whether this call is being recorded or transcribed, as the server tells everyone in the room. */
+/** What the server tells everyone in the meeting: recording, transcription and open breakout rooms. */
 export function useRoomState(): RoomState {
-  const { metadata } = useRoomInfo();
+  // Always the main room, even while this person is in a breakout room.
+  const { metadata } = useRoomInfo({ room: useCallRooms().main });
   return parseRoomState(metadata);
 }
 

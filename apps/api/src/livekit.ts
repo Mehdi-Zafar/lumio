@@ -1,7 +1,8 @@
-import { parseParticipantMetadata, type ParticipantMetadata } from "@lumio/shared";
+import { DATA_TOPICS, parseParticipantMetadata, type ActivityNotice, type ParticipantMetadata } from "@lumio/shared";
 import {
   AccessToken,
   AgentDispatchClient,
+  DataPacket_Kind,
   EgressClient,
   RoomServiceClient,
   TokenVerifier,
@@ -130,6 +131,18 @@ export function createLiveKit(config: Config) {
     return list.map((participant) => participant.name || participant.identity);
   }
 
+  /** Tells people in a room that something changed; to `identities` only when given. */
+  async function notify(room: string, notice: ActivityNotice, identities?: string[]): Promise<void> {
+    try {
+      await rooms.sendData(room, new TextEncoder().encode(JSON.stringify(notice)), DataPacket_Kind.RELIABLE, {
+        topic: DATA_TOPICS.activity,
+        ...(identities ? { destinationIdentities: identities } : {}),
+      });
+    } catch {
+      // Nobody is connected; whoever joins next loads the current state.
+    }
+  }
+
   async function findParticipant(room: string, identity: string): Promise<ParticipantInfo | null> {
     try {
       return await rooms.getParticipant(room, identity);
@@ -162,6 +175,7 @@ export function createLiveKit(config: Config) {
     agentMissing,
     isAgentToken,
     presentNames,
+    notify,
     findParticipant,
     updateParticipant,
     metadataOf: (info: ParticipantInfo) => parseParticipantMetadata(info.metadata),

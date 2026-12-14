@@ -221,3 +221,69 @@ Built at the user's request. The build stops here again: Phases 5–8 are not st
   answering, so everything using `localhost` hung while `127.0.0.1` worked; restarting Docker fixed it.
 
 Decisions D33–D41 in `docs/decisions.md`.
+
+## Phase 5: Whiteboard, notes, polls, Q&A, breakouts, side huddle, agenda — done
+
+Built at the user's request. The build stops here again: Phases 6–8 are not started.
+
+### Verified (run, passing)
+- `pnpm typecheck`, `pnpm lint`, `pnpm build`: clean. `pnpm test`: ui 15, shared 16, web 26, agent 4, api 40.
+- The built API starts and answers its health check.
+- The phase goal, "each works with three participants", in three real browser contexts through the real SFU
+  (`e2e/together.spec.ts`, 6 tests):
+  - Polls: host creates, guests are told, all three vote, counts agree, the host closes it.
+  - Q&A: a guest asks, two others upvote, the host marks it answered.
+  - Agenda: host adds and runs items, everyone sees the same item and clock, running over is shown, a guest
+    cannot run it.
+  - Notes: three people type at once in the meeting notes and an item's notes, all converge, cursors are named.
+  - Whiteboard: opening it offers it to the others, shapes drawn by two people reach all three, it survives
+    closing and reopening, text uses fonts from this app, and no request leaves the machine.
+  - Breakout rooms: two guests are moved to a room and see each other but not the host, the host visits and comes
+    back, closing the rooms returns everyone with microphone and camera on.
+  - Side huddle: invite, accept, a third person joins and leaves; while someone is in it the meeting receives no
+    microphone from them; it ends when the last other person leaves.
+  - Meeting page: agenda with time taken, notes, whiteboard, poll results, questions, and search across them.
+- Phone (Pixel 7 emulation): notes, agenda, polls and the whiteboard open from More and fit the screen.
+- Screenshots reviewed (light): notes, whiteboard, huddle with the People panel, meeting page, phone.
+- Earlier phases re-run after the call screen changed: call, stage, host controls, theme, ringing calls,
+  scheduling, recording with transcript, and mobile all passed.
+
+### Intermittent
+- `e2e/chat.spec.ts`, the direct-message test, failed twice in two different places (a code block typed with a
+  stray fence; a missing unread badge), then passed three times in a row. No chat code changed in this phase.
+  Both failures came early in a run, against freshly started servers. The cause is not known.
+
+### Fixes made during Phase 5 verification
+- Reopening the whiteboard showed it blank: the drawing library empties the scene while starting up.
+- Names in the People panel were squeezed out of view by the new status chips and huddle button.
+- The "Close whiteboard" button covered the drawing tools' undo and redo on a phone.
+- The whiteboard offered the drawing library's menu and shape collections, which link to other sites.
+- Shared-notes cursors filled the console with warnings about colour format.
+
+### Setup
+- `pnpm db:migrate` applies `0005`. No new settings.
+- Shared documents use `/ws/collab`, so a reverse proxy must forward WebSocket upgrades under `/ws`, not only the
+  exact path.
+
+### Differences from the design
+- `DESIGN.md` shows side panel tabs Outcomes, Chat, Notes, People. Outcomes is Phase 6; Agenda and Polls & Q&A are
+  tabs of their own, and the five tabs wrap onto two rows.
+
+### Known gaps (honest)
+- Nobody listened to the audio. What is verified is permissions and mute state, not how quiet the meeting sounds
+  in a huddle.
+- Inside a breakout room there are no host controls: the host can move people or close the rooms. Raising a hand
+  there shows in the main meeting, not in the room. Screen share, annotations and reactions inside a breakout room
+  were not tried.
+- Breakout rooms have no timer and no message from the host to all rooms.
+- The agenda exists only once the meeting is running (it cannot be prepared when scheduling) and cannot be
+  reordered. Polls are always anonymous.
+- The whiteboard shows no one else's cursor, takes no images, and uses the drawing library's own styling apart
+  from light and dark.
+- Notes cannot be exported. A cursor's name label can be cut off at the right edge of the panel.
+- The 5 MB document limit and two API instances sharing a whiteboard were not tried in a browser (two instances
+  syncing a document is covered by an API test).
+- The whiteboard is large (about 1 MB of script, loaded when first opened) and adds its fonts to the web build.
+- Dark-theme screenshots of the new screens were not reviewed. Firefox, Safari and real phones are untested.
+
+Decisions D42–D48 in `docs/decisions.md`.

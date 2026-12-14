@@ -13,7 +13,7 @@ const CHAT_LEAD_MS = 60_000;
 
 /** Recording, transcription and the meeting page. Every file and page request is authorized here. */
 export const recordingRoutes: FastifyPluginAsync = async (app) => {
-  const { db, sessions, recordings, transcription, chat, livekit } = app.deps;
+  const { db, sessions, recordings, transcription, chat, livekit, activities, collab } = app.deps;
 
   /** The meeting behind a code, if the signed-in viewer hosts or co-hosts it. */
   async function requireHosted(request: FastifyRequest<CodeParams>) {
@@ -57,12 +57,18 @@ export const recordingRoutes: FastifyPluginAsync = async (app) => {
     const nextStart = await sessions.nextStart(session);
     const chatFrom = new Date(session.startedAt.getTime() - CHAT_LEAD_MS);
     const chatTo = nextStart ? new Date(nextStart.getTime() - CHAT_LEAD_MS) : null;
-    const [attendees, recorded, transcript, messages, all] = await Promise.all([
+    // While the meeting runs, poll results stay hidden from people who have not voted.
+    const seesResults = isHost || session.endedAt !== null;
+    const [attendees, recorded, transcript, messages, all, agenda, polls, questions, hasDocument] = await Promise.all([
       sessions.attendees(session.id),
       recordings.forSession(session.id),
       transcription.forSession(session.id),
       chat.meetingMessages(meeting.id, viewer, chatFrom, chatTo),
       sessions.accessible(meeting.id, viewer),
+      activities.agenda(session.id),
+      activities.polls(session.id, viewer.id, seesResults),
+      activities.questions(session.id, viewer.id),
+      collab.exists(session.id),
     ]);
     return {
       session: sessionRef(session),
@@ -72,8 +78,20 @@ export const recordingRoutes: FastifyPluginAsync = async (app) => {
       recordings: recorded,
       transcript,
       chat: messages,
+      agenda,
+      polls,
+      questions,
+      hasDocument,
       otherSessions: all.filter((other) => other.id !== session.id),
     };
+  });
+
+  /** The session's shared notes and whiteboard, as a Yjs update the meeting page applies and reads. */
+  app.get<IdParams>("/sessions/:id/document", async (request) => {
+    const viewer = requireAccount(request);
+    const { session } = await sessions.require(request.params.id, viewer);
+    const state = await collab.snapshot(session.id);
+    return { state: state ? Buffer.from(state).toString("base64") : null };
   });
 
   app.delete<IdParams>("/sessions/:id/transcript", async (request) => {

@@ -1,5 +1,14 @@
 import type { Database } from "@lumio/db";
-import { AppError, HAND_ATTRIBUTE, isHostRole, type HostAction, type MeetingSettings, type ParticipantMetadata, type ParticipantRole } from "@lumio/shared";
+import {
+  AppError,
+  HAND_ATTRIBUTE,
+  isHostRole,
+  type HostAction,
+  type MeetingSettings,
+  type ParticipantMetadata,
+  type ParticipantRole,
+  type SideRoomRef,
+} from "@lumio/shared";
 import { TrackSource, type ParticipantInfo } from "livekit-server-sdk";
 import type { LiveKit } from "../livekit";
 import type { Lobby } from "./lobby";
@@ -29,14 +38,24 @@ export function createModeration(db: Database, livekit: LiveKit, lobby: Lobby) {
     canSpeak: boolean,
     metadata?: ParticipantMetadata,
   ): Promise<void> {
-    const allowed = allowedSources(role, settings, canSpeak);
+    const away = metadata ? metadata.away : livekit.metadataOf(info)?.away;
+    const allowed = allowedSources(role, settings, canSpeak, away);
     const revoked = info.tracks.filter((track) => !track.muted && !allowed.includes(track.source));
     // Mute first: with LiveKit 1.13 a mute sent after the permission change never reached the client (seen in e2e).
     await Promise.all(revoked.map((track) => livekit.rooms.mutePublishedTrack(row.id, info.identity, track.sid, true)));
     await livekit.updateParticipant(row.id, info.identity, {
       ...(metadata ? { metadata } : {}),
-      permission: permissionFor(role, settings, canSpeak),
+      permission: permissionFor(role, settings, canSpeak, away),
     });
+  }
+
+  /** Marks someone as in a side room (or back), and narrows or restores what they may send here. */
+  async function setAway(row: MeetingRow, identity: string, away: SideRoomRef | null): Promise<void> {
+    const target = await requireTarget(row, identity);
+    const current = livekit.metadataOf(target) ?? { role: "participant" as const, userId: identity };
+    const { away: _previous, ...rest } = current;
+    const next: ParticipantMetadata = away ? { ...rest, away } : rest;
+    await enforce(row, target, next.role, settingsOf(row), next.canSpeak === true, next);
   }
 
   /** Re-applies permissions to everyone connected, e.g. after the host changes meeting settings. */
@@ -148,12 +167,12 @@ export function createModeration(db: Database, livekit: LiveKit, lobby: Lobby) {
     await setCohost(db, row.id, longest.identity, true);
     await livekit.updateParticipant(row.id, longest.identity, {
       metadata: promoted,
-      permission: permissionFor("cohost", settingsOf(row), true),
+      permission: permissionFor("cohost", settingsOf(row), true, promoted.away),
     });
     return longest.identity;
   }
 
-  return { applySettingsToRoom, act, setHand, endForAll, handleDeparture };
+  return { applySettingsToRoom, act, setAway, setHand, endForAll, handleDeparture };
 }
 
 export type Moderation = ReturnType<typeof createModeration>;

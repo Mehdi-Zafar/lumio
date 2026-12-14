@@ -1,3 +1,4 @@
+import type { Room } from "livekit-client";
 import { createContext, useContext } from "react";
 
 export type CallInfo = {
@@ -18,6 +19,23 @@ export function useCallInfo(): CallInfo {
     throw new Error("useCallInfo must be used inside a call");
   }
   return info;
+}
+
+export type CallRooms = {
+  /** The meeting itself: connected for the whole call, whatever side room someone steps into. */
+  main: Room;
+  /** Where this person's microphone goes: the main room, or the breakout room or huddle they are in. */
+  voice: Room;
+};
+
+export const CallRoomsContext = createContext<CallRooms | null>(null);
+
+export function useCallRooms(): CallRooms {
+  const rooms = useContext(CallRoomsContext);
+  if (!rooms) {
+    throw new Error("useCallRooms must be used inside a call");
+  }
+  return rooms;
 }
 
 /** LiveKit TrackSource values as they appear in client-side participant permissions. */

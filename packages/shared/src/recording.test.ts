@@ -19,7 +19,7 @@ describe("recordings", () => {
   });
 
   it("treats missing or malformed room metadata as nothing running", () => {
-    const nothing = { recording: false, recordingFailed: false, transcription: false };
+    const nothing = { recording: false, recordingFailed: false, transcription: false, breakouts: null };
     expect(parseRoomState(undefined)).toEqual(nothing);
     expect(parseRoomState("not json")).toEqual(nothing);
     expect(parseRoomState('{"recording":true}')).toEqual({ ...nothing, recording: true });

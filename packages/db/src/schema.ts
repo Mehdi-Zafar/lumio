@@ -1,7 +1,13 @@
 // All tables live in this file so drizzle-kit sees one schema. Columns are camelCase in TypeScript and
 // snake_case in Postgres (casing: "snake_case").
 import { sql } from "drizzle-orm";
-import { bigint, boolean, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { bigint, boolean, customType, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, type AnyPgColumn } from "drizzle-orm/pg-core";
+
+const bytes = customType<{ data: Uint8Array; driverData: Buffer }>({
+  dataType: () => "bytea",
+  toDriver: (value) => Buffer.from(value),
+  fromDriver: (value) => new Uint8Array(value),
+});
 
 const createdAt = () => timestamp({ withTimezone: true }).notNull().defaultNow();
 const updatedAt = () =>
@@ -492,4 +498,96 @@ export const transcriptSegment = pgTable(
     endedAt: timestamp({ withTimezone: true }).notNull(),
   },
   (table) => [index("transcript_session_idx").on(table.sessionId, table.startedAt)],
+);
+
+// ---------------------------------------------------------------------------------------------
+// Collaboration and activities. All of it belongs to one run of a meeting.
+// ---------------------------------------------------------------------------------------------
+
+/** The shared notes and whiteboard of a session, as one Yjs document. */
+export const sessionDocument = pgTable("session_document", {
+  sessionId: text()
+    .primaryKey()
+    .references(() => meetingSession.id, { onDelete: "cascade" }),
+  state: bytes().notNull(),
+  updatedAt: updatedAt(),
+});
+
+export const poll = pgTable(
+  "poll",
+  {
+    id: text().primaryKey(),
+    sessionId: text()
+      .notNull()
+      .references(() => meetingSession.id, { onDelete: "cascade" }),
+    question: text().notNull(),
+    /** Array of { id, text }. */
+    options: jsonb().$type<Array<{ id: string; text: string }>>().notNull(),
+    multiple: boolean().notNull().default(false),
+    createdById: text().references(() => user.id, { onDelete: "set null" }),
+    createdByName: text().notNull(),
+    createdAt: createdAt(),
+    closedAt: timestamp({ withTimezone: true }),
+  },
+  (table) => [index("poll_session_idx").on(table.sessionId, table.createdAt)],
+);
+
+export const pollVote = pgTable(
+  "poll_vote",
+  {
+    pollId: text()
+      .notNull()
+      .references(() => poll.id, { onDelete: "cascade" }),
+    userId: text()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    optionId: text().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.pollId, table.userId, table.optionId] })],
+);
+
+export const question = pgTable(
+  "question",
+  {
+    id: text().primaryKey(),
+    sessionId: text()
+      .notNull()
+      .references(() => meetingSession.id, { onDelete: "cascade" }),
+    authorId: text().references(() => user.id, { onDelete: "set null" }),
+    authorName: text().notNull(),
+    text: text().notNull(),
+    createdAt: createdAt(),
+    answeredAt: timestamp({ withTimezone: true }),
+  },
+  (table) => [index("question_session_idx").on(table.sessionId, table.createdAt)],
+);
+
+export const questionVote = pgTable(
+  "question_vote",
+  {
+    questionId: text()
+      .notNull()
+      .references(() => question.id, { onDelete: "cascade" }),
+    userId: text()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (table) => [primaryKey({ columns: [table.questionId, table.userId] })],
+);
+
+export const agendaItem = pgTable(
+  "agenda_item",
+  {
+    id: text().primaryKey(),
+    sessionId: text()
+      .notNull()
+      .references(() => meetingSession.id, { onDelete: "cascade" }),
+    position: integer().notNull(),
+    title: text().notNull(),
+    minutes: integer().notNull(),
+    spentSeconds: integer().notNull().default(0),
+    /** Set while this is the current item. */
+    runningSince: timestamp({ withTimezone: true }),
+  },
+  (table) => [index("agenda_session_idx").on(table.sessionId, table.position)],
 );

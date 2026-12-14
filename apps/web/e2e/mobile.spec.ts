@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { expectVideoFlowing, hostNewMeeting, joinFromPreJoin, tile } from "./helpers";
+import { expectVideoFlowing, hostNewMeeting, joinFromPreJoin, moreMenu, tile } from "./helpers";
 
 test.describe("mobile web @mobile", () => {
   test.setTimeout(120_000);
@@ -38,6 +38,29 @@ test.describe("mobile web @mobile", () => {
     await page.getByRole("button", { name: "More" }).click();
     await page.getByRole("menuitem", { name: "React 👍" }).click();
     await expect(tile(hostPage, "Phone Guest").getByText("👍")).toBeVisible();
+
+    // Notes, agenda, polls and the whiteboard open from More and fit the screen.
+    const fits = async (locator: ReturnType<typeof page.getByRole>) => {
+      const box = await locator.boundingBox();
+      const width = page.viewportSize()?.width ?? 0;
+      expect(box && box.x >= 0 && box.x + box.width <= width + 1).toBeTruthy();
+    };
+    for (const [item, label] of [
+      ["Notes", "Notes"],
+      ["Agenda", "Agenda"],
+      ["Polls and Q&A", "Polls & Q&A"],
+    ] as const) {
+      await moreMenu(page, item);
+      const panel = page.getByRole("complementary", { name: label });
+      await expect(panel).toBeVisible();
+      await fits(panel);
+      await page.screenshot({ path: `test-results/phone-${item.split(" ")[0]?.toLowerCase()}.png` });
+      await panel.getByRole("button", { name: /^Close .* panel$/ }).click();
+    }
+    await moreMenu(page, "Whiteboard");
+    await expect(page.getByTestId("whiteboard")).toBeVisible({ timeout: 30_000 });
+    await fits(page.getByRole("region", { name: "Whiteboard" }));
+    await page.screenshot({ path: "test-results/phone-whiteboard.png" });
     await desktop.close();
   });
 });

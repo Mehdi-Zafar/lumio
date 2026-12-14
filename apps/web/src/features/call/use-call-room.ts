@@ -13,7 +13,7 @@ export type CallEnd =
 
 export type CallStatus = { phase: "connecting" } | { phase: "connected" } | { phase: "ended"; end: CallEnd };
 
-const roomOptions: RoomOptions = {
+export const roomOptions: RoomOptions = {
   adaptiveStream: true,
   dynacast: true,
   publishDefaults: {

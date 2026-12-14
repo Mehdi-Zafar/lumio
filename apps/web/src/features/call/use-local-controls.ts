@@ -1,10 +1,11 @@
-import { useLocalParticipant, useLocalParticipantPermissions } from "@livekit/components-react";
-import { useCallback, useState } from "react";
+import { useLocalParticipant, useRoomContext } from "@livekit/components-react";
+import { ParticipantEvent, RoomEvent, type Room } from "livekit-client";
+import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { announce } from "@/lib/announce";
 import { toast } from "@/lib/toast";
 import { platform } from "@/platform";
-import { SOURCE, sourceAllowed, useCallInfo } from "./call-context";
+import { SOURCE, sourceAllowed, useCallInfo, useCallRooms } from "./call-context";
 import { markSelfMute } from "./use-call-health";
 import { useHandQueue } from "./use-participant-state";
 
@@ -12,17 +13,38 @@ function isUserCancel(error: unknown): boolean {
   return error instanceof Error && (error.name === "NotAllowedError" || error.name === "AbortError") && /denied|cancel|dismiss|Permission/i.test(error.message);
 }
 
-/** Every local media action in one place, used by the dock, the More menu and keyboard shortcuts. */
+/** The sources this person may publish in `room`, following changes the host makes. */
+function usePublishSources(room: Room): readonly number[] | undefined {
+  const [sources, setSources] = useState(room.localParticipant.permissions?.canPublishSources);
+  useEffect(() => {
+    const read = () => setSources(room.localParticipant.permissions?.canPublishSources);
+    read();
+    room.localParticipant.on(ParticipantEvent.ParticipantPermissionsChanged, read);
+    room.on(RoomEvent.Connected, read);
+    return () => {
+      room.localParticipant.off(ParticipantEvent.ParticipantPermissionsChanged, read);
+      room.off(RoomEvent.Connected, read);
+    };
+  }, [room]);
+  return sources;
+}
+
+/**
+ * Every local media action in one place, used by the dock, the More menu and keyboard shortcuts. The camera
+ * and screen belong to the room on the stage; the microphone follows the person into a huddle.
+ */
 export function useLocalControls() {
   const { code } = useCallInfo();
-  const { localParticipant, isMicrophoneEnabled, isCameraEnabled, isScreenShareEnabled } = useLocalParticipant();
-  const permissions = useLocalParticipantPermissions();
+  const { voice } = useCallRooms();
+  const { localParticipant, isCameraEnabled, isScreenShareEnabled } = useLocalParticipant();
+  const { localParticipant: speaker, isMicrophoneEnabled } = useLocalParticipant({ room: voice });
+  const voiceSources = usePublishSources(voice);
+  const stageSources = usePublishSources(useRoomContext());
   const hands = useHandQueue();
   const [busy, setBusy] = useState<"mic" | "camera" | "share" | "hand" | null>(null);
 
-  const sources = permissions?.canPublishSources;
-  const canUnmute = sourceAllowed(sources, SOURCE.microphone);
-  const canShare = sourceAllowed(sources, SOURCE.screenShare) && platform().supportsScreenShare();
+  const canUnmute = sourceAllowed(voiceSources, SOURCE.microphone);
+  const canShare = sourceAllowed(stageSources, SOURCE.screenShare) && platform().supportsScreenShare();
   const handRaised = hands.order.has(localParticipant.identity);
 
   const toggleMic = useCallback(async () => {
@@ -33,14 +55,14 @@ export function useLocalControls() {
     setBusy("mic");
     try {
       markSelfMute();
-      await localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled);
+      await speaker.setMicrophoneEnabled(!isMicrophoneEnabled);
       announce(isMicrophoneEnabled ? "Microphone muted" : "Microphone on");
     } catch {
       toast("Your microphone could not start. Check it is connected and allowed.", "warning");
     } finally {
       setBusy(null);
     }
-  }, [localParticipant, isMicrophoneEnabled, canUnmute]);
+  }, [speaker, isMicrophoneEnabled, canUnmute]);
 
   const setMic = useCallback(
     async (on: boolean) => {
@@ -48,9 +70,9 @@ export function useLocalControls() {
         return;
       }
       markSelfMute();
-      await localParticipant.setMicrophoneEnabled(on).catch(() => undefined);
+      await speaker.setMicrophoneEnabled(on).catch(() => undefined);
     },
-    [localParticipant, canUnmute],
+    [speaker, canUnmute],
   );
 
   const toggleCamera = useCallback(async () => {

@@ -20,6 +20,18 @@ export function Stage() {
   );
 }
 
+/** A single row of small tiles, shown under the whiteboard. */
+export function TileStrip() {
+  const stage = useStage();
+  const { ref, width } = useElementSize<HTMLDivElement>();
+  const perPage = Math.max(2, Math.min(8, Math.floor((width + GAP) / (170 + GAP))));
+  return (
+    <div ref={ref} data-testid="stage" data-layout="strip" className="size-full">
+      <Strip tiles={stage.all} perPage={perPage} direction="row" className="h-full" />
+    </div>
+  );
+}
+
 function StageLayout({ stage }: { stage: ReturnType<typeof useStage> }) {
   switch (stage.layout) {
     case "grid":

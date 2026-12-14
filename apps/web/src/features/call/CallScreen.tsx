@@ -1,22 +1,30 @@
-import { RoomAudioRenderer, RoomContext, useAudioPlayback, useLocalParticipant } from "@livekit/components-react";
+import { RoomAudioRenderer, RoomContext, useAudioPlayback, useLocalParticipant, useRoomContext } from "@livekit/components-react";
 import { isHostRole, type JoinResponse } from "@lumio/shared";
 import { Button, Spinner } from "@lumio/ui";
 import { Volume2, WifiOff } from "lucide-react";
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useActivities, useActivityNotices } from "@/features/activities/use-activities";
 import { OutgoingCallBanner } from "@/features/calls/OutgoingCallBanner";
 import { Captions, useCaptionChannel } from "@/features/captions/Captions";
+import { SharedDocumentContext, useSharedDocumentConnection } from "@/features/collab/use-shared-document";
 import { ConsentNotice } from "@/features/recording/ConsentNotice";
 import { useConsent } from "@/features/recording/consent-store";
 import type { JoinChoices } from "@/features/prejoin/PreJoin";
+import { BreakoutsDialog } from "@/features/side-rooms/BreakoutsDialog";
+import { BreakoutInvitation, HuddleInvitation, SideRoomBanner } from "@/features/side-rooms/SideRoomUi";
+import { useBreakoutFlow } from "@/features/side-rooms/use-breakouts";
+import { SideRoomContext, useSideRoom } from "@/features/side-rooms/use-side-room";
+import { useBoardChannel } from "@/features/whiteboard/use-board-channel";
+import { Whiteboard } from "@/features/whiteboard/Whiteboard";
 import { announce } from "@/lib/announce";
 import { Toaster } from "@/lib/toast";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { useAnnotationChannel } from "./annotations";
-import { CallContext, useCallInfo, type CallInfo } from "./call-context";
+import { CallContext, CallRoomsContext, useCallInfo, type CallInfo, type CallRooms } from "./call-context";
 import { useCallUi } from "./call-store";
 import { Dock } from "./Dock";
 import { SidePanel, useMeetingChatNotices } from "./SidePanel";
-import { Stage } from "./Stage";
+import { Stage, TileStrip } from "./Stage";
 import { TopBar } from "./TopBar";
 import { useDeviceGuard, useHostMuteNotice, useReconnecting } from "./use-call-health";
 import { useCallRoom, type CallEnd } from "./use-call-room";
@@ -41,6 +49,7 @@ export function CallScreen({ join, choices, callId, onEnd }: Props) {
     }),
     [join.meeting.code, join.meeting.id, join.meeting.title, join.conversationId, callId],
   );
+  const rooms = useMemo<CallRooms>(() => ({ main: room, voice: room }), [room]);
 
   useEffect(() => {
     useCallUi.getState().reset();
@@ -59,21 +68,23 @@ export function CallScreen({ join, choices, callId, onEnd }: Props) {
 
   return (
     <RoomContext.Provider value={room}>
-      <CallContext.Provider value={info}>
-        {status.phase === "connecting" ? (
-          <div className="flex h-dvh flex-col gap-4 overflow-hidden pad-screen">
-            <TopBar title={info.title} code={info.code} />
-            <div role="status" className="grid flex-1 place-items-center rounded-tile bg-surface">
-              <span className="flex items-center gap-3 text-16 text-muted">
-                <Spinner /> Joining {info.title}…
-              </span>
+      <CallRoomsContext.Provider value={rooms}>
+        <CallContext.Provider value={info}>
+          {status.phase === "connecting" ? (
+            <div className="flex h-dvh flex-col gap-4 overflow-hidden pad-screen">
+              <TopBar title={info.title} code={info.code} connecting />
+              <div role="status" className="grid flex-1 place-items-center rounded-tile bg-surface">
+                <span className="flex items-center gap-3 text-16 text-muted">
+                  <Spinner /> Joining {info.title}…
+                </span>
+              </div>
             </div>
-          </div>
-        ) : (
-          <InCall />
-        )}
-        <Toaster />
-      </CallContext.Provider>
+          ) : (
+            <InCall />
+          )}
+          <Toaster />
+        </CallContext.Provider>
+      </CallRoomsContext.Provider>
     </RoomContext.Provider>
   );
 }
@@ -81,56 +92,105 @@ export function CallScreen({ join, choices, callId, onEnd }: Props) {
 /** The connected call: every hook here can rely on a live room. */
 function InCall() {
   const { title, code, callId } = useCallInfo();
+  const main = useRoomContext();
   const participants = useRoomParticipants();
   const hands = useHandQueueValue(participants);
   const { localParticipant } = useLocalParticipant();
   const role = useRole(localParticipant);
-  const waiting = useLobby(isHostRole(role));
+  const isHost = isHostRole(role);
+  const waiting = useLobby(isHost);
   const idle = useIdle(3500);
   const panel = useCallUi((state) => state.panel);
+  const board = useCallUi((state) => state.board);
+  const breakoutsDialog = useCallUi((state) => state.breakoutsDialog);
+  const setBreakoutsDialog = useCallUi((state) => state.setBreakoutsDialog);
   const reconnecting = useReconnecting();
 
-  useAnnotationChannel(localParticipant.identity);
+  const side = useSideRoom(main, code);
+  const breakoutRoom = side.active?.ref.kind === "breakout" ? side.active : null;
+  // What fills the stage and takes the camera, and where the microphone goes.
+  const media = breakoutRoom?.room ?? main;
+  const voice = side.active?.room ?? main;
+  const rooms = useMemo<CallRooms>(() => ({ main, voice }), [main, voice]);
+  const breakouts = useBreakoutFlow(localParticipant.identity, isHost, side);
+  const notices = useActivityNotices(() => {
+    // Nobody is coming: do not leave the host sitting alone in an empty huddle.
+    if (side.active?.ref.kind === "huddle" && side.active.room.remoteParticipants.size === 0) {
+      void side.leave();
+    }
+  });
+  const sessionId = useActivities().data?.sessionId;
+  const shared = useSharedDocumentConnection(sessionId);
+
   useMeetingChatNotices();
   useHostMuteNotice();
   useDeviceGuard();
   useCaptionChannel();
+  useBoardChannel();
+
+  const roomName = breakouts.breakouts?.rooms.find((room) => room.id === breakoutRoom?.ref.id)?.name ?? null;
 
   return (
     <HandQueueContext.Provider value={hands}>
-      <Shortcuts>
-        {(controls) => (
-          <div className="flex h-dvh flex-col gap-4 overflow-hidden pad-screen pb-28">
-            <TopBar title={title} code={code} />
-            {reconnecting ? <ReconnectingBanner /> : null}
-            {callId ? <OutgoingCallBanner callId={callId} /> : null}
-            <div className="flex min-h-0 flex-1 gap-4">
-              <main className="relative min-h-0 min-w-0 flex-1" aria-label="Meeting stage">
-                <Stage />
-                <Captions />
-              </main>
-              {panel ? (
-                <PanelFrame>
-                  <SidePanel tab={panel} waiting={waiting} />
-                </PanelFrame>
-              ) : null}
+      <SideRoomContext.Provider value={side}>
+        <CallRoomsContext.Provider value={rooms}>
+          <SharedDocumentContext.Provider value={shared}>
+            <div className="flex h-dvh flex-col gap-4 overflow-hidden pad-screen pb-28">
+              <TopBar title={title} code={code} />
+              {reconnecting ? <ReconnectingBanner /> : null}
+              {callId ? <OutgoingCallBanner callId={callId} /> : null}
+              <SideRoomBanner roomName={roomName} />
+              <div className="flex min-h-0 flex-1 gap-4">
+                <main className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-3" aria-label="Meeting stage">
+                  {board ? (
+                    <div className="min-h-0 flex-1">
+                      <Whiteboard />
+                    </div>
+                  ) : null}
+                  {/* Remounted on moving between rooms, so nothing carries over from the other one. */}
+                  <RoomContext.Provider value={media} key={breakoutRoom?.ref.id ?? "main"}>
+                    <AnnotationChannel />
+                    <div className={board ? "h-24 shrink-0" : "min-h-0 flex-1"}>{board ? <TileStrip /> : <Stage />}</div>
+                  </RoomContext.Provider>
+                  {breakoutRoom ? null : <Captions />}
+                </main>
+                {panel ? (
+                  <PanelFrame>
+                    <SidePanel tab={panel} waiting={waiting} isHost={isHost} />
+                  </PanelFrame>
+                ) : null}
+              </div>
+              <AudioUnlock />
+              <ConsentNotice />
+              {/* The meeting is silent in a breakout room and quiet during a huddle. */}
+              <RoomAudioRenderer muted={breakoutRoom !== null} volume={side.active?.ref.kind === "huddle" ? 0.25 : 1} />
+              {side.active ? <RoomAudioRenderer room={side.active.room} /> : null}
+              <RoomContext.Provider value={media} key={`dock-${breakoutRoom?.ref.id ?? "main"}`}>
+                <CallDock hidden={idle && panel === null} />
+              </RoomContext.Provider>
+              <BreakoutInvitation room={breakouts.invitation} onDismiss={breakouts.dismiss} />
+              <HuddleInvitation invite={notices.invite} onDone={notices.clearInvite} />
+              {isHost ? <BreakoutsDialog open={breakoutsDialog} onOpenChange={setBreakoutsDialog} /> : null}
             </div>
-            <AudioUnlock />
-            <ConsentNotice />
-            <RoomAudioRenderer />
-            <Dock hidden={idle && panel === null} controls={controls} />
-          </div>
-        )}
-      </Shortcuts>
+          </SharedDocumentContext.Provider>
+        </CallRoomsContext.Provider>
+      </SideRoomContext.Provider>
     </HandQueueContext.Provider>
   );
 }
 
-/** Owns the local controls (they need the hand queue context) and wires keyboard shortcuts to them. */
-function Shortcuts({ children }: { children: (controls: ReturnType<typeof useLocalControls>) => ReactNode }) {
+/** Screen-share drawings travel in whichever room is on the stage. */
+function AnnotationChannel() {
+  const { localParticipant } = useLocalParticipant();
+  useAnnotationChannel(localParticipant.identity);
+  return null;
+}
+
+/** The dock with the local controls (they need the hand queue) and their keyboard shortcuts. */
+function CallDock({ hidden }: { hidden: boolean }) {
   const controls = useLocalControls();
   useCallShortcuts(controls);
-  return children(controls);
+  return <Dock hidden={hidden} controls={controls} />;
 }
 
 /** 340px side panel on wide screens; a full-height sheet over the stage on phones and tablets. */

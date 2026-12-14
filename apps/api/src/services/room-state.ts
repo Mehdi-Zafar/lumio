@@ -2,13 +2,15 @@ import { recording, type Database } from "@lumio/db";
 import type { RoomState } from "@lumio/shared";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import type { LiveKit } from "../livekit";
+import type { Redis } from "ioredis";
 import { findMeetingById, settingsOf } from "./meetings";
+import { breakoutsOf } from "./side-rooms";
 
 /**
- * "Recording" and "transcribing" as everyone in the call sees them. Both are derived from stored state here,
- * so there is one place that decides what participants are told.
+ * "Recording", "transcribing" and the open breakout rooms as everyone in the call sees them. All are derived
+ * from stored state here, so there is one place that decides what participants are told.
  */
-export function createRoomState(db: Database, livekit: LiveKit) {
+export function createRoomState(db: Database, livekit: LiveKit, redis: Redis) {
   async function isRecording(meetingId: string): Promise<boolean> {
     const rows = await db
       .select({ id: recording.id })
@@ -37,6 +39,7 @@ export function createRoomState(db: Database, livekit: LiveKit) {
       recording: await isRecording(meetingId),
       recordingFailed: await lastRecordingFailed(meetingId),
       transcription: settingsOf(row).transcription,
+      breakouts: await breakoutsOf(redis, meetingId),
     };
     await livekit.setRoomMetadata(meetingId, JSON.stringify(state));
   }
