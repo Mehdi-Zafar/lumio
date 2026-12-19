@@ -7,9 +7,12 @@ import { AgendaPill } from "@/features/activities/AgendaPill";
 import { StatusPills } from "@/features/recording/StatusPills";
 import { announce } from "@/lib/announce";
 import { platform } from "@/platform";
+import { useCallInfo } from "./call-context";
+import { useCallUi } from "./call-store";
+import { inviteLink } from "./meeting-actions";
 
 /** `connecting` hides what needs the call's data, which is not loaded until the room is joined. */
-export function TopBar({ title, code, connecting = false }: { title: string; code: string; connecting?: boolean }) {
+export function TopBar({ title, connecting = false }: { title: string; connecting?: boolean }) {
   return (
     <header className="flex min-h-11 items-center justify-between gap-4">
       <div className="flex min-w-0 items-center gap-4">
@@ -20,7 +23,7 @@ export function TopBar({ title, code, connecting = false }: { title: string; cod
         {connecting ? null : <AgendaPill />}
         <StatusPills />
         <ConnectionStatus />
-        <CopyInvite code={code} />
+        <CopyInvite />
       </div>
     </header>
   );
@@ -46,7 +49,16 @@ function ConnectionStatus() {
     );
   }
   const display = describeQuality(quality);
-  return <span className={cn("text-14 font-semibold", display.tone)}>{display.text}</span>;
+  return (
+    <button
+      type="button"
+      title="Open the connection doctor"
+      onClick={() => useCallUi.getState().setDialog("doctor")}
+      className={cn("min-h-11 rounded-control px-2 text-14 font-semibold hover:bg-raised", display.tone)}
+    >
+      {display.text}
+    </button>
+  );
 }
 
 export function describeQuality(quality: ConnectionQuality): { text: string; tone: string } {
@@ -63,7 +75,8 @@ export function describeQuality(quality: ConnectionQuality): { text: string; ton
   }
 }
 
-function CopyInvite({ code }: { code: string }) {
+function CopyInvite() {
+  const { code, encryptionKey } = useCallInfo();
   const [copied, setCopied] = useState(false);
   return (
     <Button
@@ -73,7 +86,7 @@ function CopyInvite({ code }: { code: string }) {
       icon={copied ? <Check aria-hidden className="size-4" /> : <Link2 aria-hidden className="size-4" />}
       onClick={() => {
         void platform()
-          .copyText(platform().meetingLink(code))
+          .copyText(inviteLink(code, encryptionKey))
           .then(() => {
             setCopied(true);
             announce("Invite link copied");

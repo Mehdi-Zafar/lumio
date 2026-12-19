@@ -9,8 +9,8 @@ export type Platform = {
   readonly kind: "web" | "desktop";
   copyText(text: string): Promise<void>;
   openExternal(url: string): void;
-  /** Absolute invite link for a meeting code. */
-  meetingLink(code: string): string;
+  /** Absolute invite link for a meeting code; `fragment` carries an encrypted meeting's key. */
+  meetingLink(code: string, fragment?: string): string;
   /** Whether this device can share its screen at all (phones generally cannot). */
   supportsScreenShare(): boolean;
   /** Capture options for screen, window or tab sharing, including tab/system audio where offered. */
@@ -33,8 +33,8 @@ const webPlatform: Platform = {
   openExternal(url) {
     window.open(url, "_blank", "noopener,noreferrer");
   },
-  meetingLink(code) {
-    return `${window.location.origin}/m/${code}`;
+  meetingLink(code, fragment) {
+    return `${window.location.origin}/m/${code}${fragment ? `#${fragment}` : ""}`;
   },
   supportsScreenShare() {
     return typeof navigator.mediaDevices?.getDisplayMedia === "function";

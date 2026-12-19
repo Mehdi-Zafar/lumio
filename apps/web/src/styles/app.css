@@ -148,3 +148,27 @@
 .lumio-caret-selection {
   background: var(--accent-glow);
 }
+
+/* A dock at the top would sit on the notices, so they move to the bottom. */
+:root[data-dock="top"] body:has([aria-label="Call controls"]) .lumio-toaster {
+  top: auto;
+  bottom: 1rem;
+}
+@media (max-width: 639px) {
+  :root[data-dock="top"] body:has([aria-label="Call controls"]) .lumio-toaster {
+    top: 0.75rem;
+    bottom: auto;
+  }
+}
+
+/* Background ambience: a soft wash of the accent behind everything, chosen in Customize. */
+:root[data-ambience="glow"] body {
+  background-image: radial-gradient(90% 60% at 50% 0%, var(--accent-glow), transparent 70%);
+  background-attachment: fixed;
+}
+:root[data-ambience="dusk"] body {
+  background-image:
+    radial-gradient(70% 55% at 0% 100%, color-mix(in srgb, var(--teal) 18%, transparent), transparent 70%),
+    radial-gradient(70% 55% at 100% 0%, var(--accent-glow), transparent 70%);
+  background-attachment: fixed;
+}

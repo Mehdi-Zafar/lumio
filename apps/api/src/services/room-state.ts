@@ -39,6 +39,7 @@ export function createRoomState(db: Database, livekit: LiveKit, redis: Redis) {
       recording: await isRecording(meetingId),
       recordingFailed: await lastRecordingFailed(meetingId),
       transcription: settingsOf(row).transcription,
+      assistant: settingsOf(row).assistant,
       breakouts: await breakoutsOf(redis, meetingId),
     };
     await livekit.setRoomMetadata(meetingId, JSON.stringify(state));

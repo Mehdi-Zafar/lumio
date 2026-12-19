@@ -3,8 +3,8 @@ import { meeting, meetingSession, message, recording, user } from "@lumio/db";
 import type { MeetingHistoryEntry, Recap, ScheduledMeeting } from "@lumio/shared";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
-import { AccessToken, EgressInfo, EgressStatus } from "livekit-server-sdk";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { AccessToken, EgressInfo, EgressStatus, ServerError } from "livekit-server-sdk";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { saveSettings, settingsOf } from "../services/meetings";
 import { TestClient, testServer } from "../test-utils";
 
@@ -259,6 +259,46 @@ describe("scheduling, recording and meeting pages (needs docker compose services
     expect((await remove(attendee.client)).statusCode).toBe(403);
     expect((await remove(host.client)).statusCode).toBe(200);
     expect(await stored()).toBeUndefined();
+  });
+
+  it("gives up a recording the recorder has forgotten, but not one that is still recent", async () => {
+    const { host, row, session } = await heldMeeting();
+    async function addRecording(ageMs: number) {
+      const id = randomUUID();
+      const egressId = `EG_${id}`;
+      await app.deps.db.insert(recording).values({
+        id,
+        meetingId: row.id,
+        sessionId: session.id,
+        egressId,
+        status: "processing",
+        createdAt: new Date(Date.now() - ageMs),
+        startedById: host.id,
+        storageKey: `recordings/${row.id}/${id}.mp4`,
+      });
+      return { id, egressId };
+    }
+    const statusOf = async (id: string) => (await app.deps.db.select().from(recording).where(eq(recording.id, id)))[0]?.status;
+
+    const forgotten = await addRecording(3_600_000);
+    const recent = await addRecording(60_000);
+    // After a restart the recorder answers "not found" with an error, not an empty list.
+    const real = app.deps.livekit.egress.listEgress.bind(app.deps.livekit.egress);
+    const forgetful = async (options?: { egressId?: string }) => {
+      if (options?.egressId === forgotten.egressId || options?.egressId === recent.egressId) {
+        throw new ServerError("TwirpError", "egress does not exist", 404, "not_found");
+      }
+      return real(options);
+    };
+    const list = vi.spyOn(app.deps.livekit.egress, "listEgress").mockImplementation(forgetful as typeof real);
+    try {
+      await app.deps.recordings.reconcile();
+    } finally {
+      list.mockRestore();
+    }
+
+    expect(await statusOf(forgotten.id)).toBe("failed");
+    expect(await statusOf(recent.id)).toBe("processing");
   });
 
   it("lets only hosts record, and says so when transcription is not configured", async () => {

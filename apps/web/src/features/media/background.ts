@@ -1,8 +1,12 @@
 import { BackgroundProcessor, supportsBackgroundProcessors, type BackgroundProcessorWrapper } from "@livekit/track-processors";
 import type { LocalVideoTrack } from "livekit-client";
 
+let supported: boolean | undefined;
+
 export function backgroundEffectsSupported(): boolean {
-  return supportsBackgroundProcessors();
+  // Asked on every render, and each check opens a WebGL context, which browsers allow only a few of.
+  supported ??= supportsBackgroundProcessors();
+  return supported;
 }
 
 const processors = new WeakMap<LocalVideoTrack, BackgroundProcessorWrapper>();

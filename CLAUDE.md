@@ -7,8 +7,8 @@ Decisions: `docs/decisions.md` (add an entry for every non-obvious choice).
 
 - `apps/web` React + Vite SPA, TanStack Router (file routes in `src/routes`, auto code-split), Tailwind v4.
 - `apps/api` Fastify API (all secrets and server logic). Dev: `tsx watch`; prod: esbuild bundle.
-- `apps/agent` LiveKit Agents worker: live transcription and captions (AI features come later). Joins only rooms the
-  API dispatches it to.
+- `apps/agent` LiveKit Agents worker: live transcription and captions. Joins only rooms the API dispatches it to.
+  The assistant (suggestions, catch-up, summary) runs in the API, against an OpenAI-compatible language model.
 - `packages/ui` tokens (`tokens.css`), Tailwind bridge (`tailwind.css`), theme logic, primitives.
 - `packages/shared` Zod schemas and types shared by API and client.
 - `packages/db` Drizzle schema, client and migrations (`drizzle/`).
@@ -50,4 +50,12 @@ pnpm db:generate              # after editing packages/db/src/schema.ts
   only through `services/moderation.ts`, so that stays true.
 - Notes and whiteboard go through the run's shared document on `/ws/collab`; polls, questions and the agenda go
   through REST, and only the server announces their changes (D46, D47).
-- Speech-to-text and, later, LLMs sit behind provider-neutral settings; features hide when unconfigured.
+- Speech-to-text and LLMs sit behind provider-neutral settings (`STT_*`, `LLM_*`); features hide when unconfigured.
+- Meeting content reaches a language model only through `services/llm.ts`, and only while the host has the
+  assistant on. The model proposes; only what a person confirms or writes is saved (D49).
+- An encrypted meeting’s key lives after `#` in the link and is never sent to the server (D54). Anything new on the
+  server that needs the meeting’s media or words must refuse when `settingsOf(meeting).encrypted`.
+- A new in-call action also goes into `features/call/use-call-commands.ts`, so the command palette (Ctrl/Cmd+K)
+  has it.
+- Appearance choices are applied in `features/preferences/apply.ts` and synced to the account; add a choice to the
+  `Preferences` schema in `@lumio/shared`, not to `localStorage` on its own.

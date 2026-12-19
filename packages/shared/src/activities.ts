@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { Moment, Outcome, Suggestion } from "./assistant";
 
 /** Things people do together during a meeting: polls, questions, the agenda, and shared notes. */
 
@@ -91,15 +92,23 @@ export const Activities = z.object({
   sessionId: z.string(),
   /** The server's clock, so timers agree on every device. */
   serverTime: z.string(),
+  /** When this run of the meeting began, and when the viewer first joined it. */
+  startedAt: z.string(),
+  joinedAt: z.string(),
   polls: z.array(Poll),
   questions: z.array(Question),
   agenda: z.array(AgendaItem),
+  outcomes: z.array(Outcome),
+  /** Waiting for someone to confirm or dismiss them. */
+  suggestions: z.array(Suggestion),
+  moments: z.array(Moment),
 });
 export type Activities = z.infer<typeof Activities>;
 
 /** Sent by the server on a LiveKit data channel (never by browsers) to say something changed. */
 export const ActivityNotice = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("changed"), what: z.enum(["polls", "questions", "agenda"]) }),
+  z.object({ kind: z.literal("changed"), what: z.enum(["polls", "questions", "agenda", "outcomes", "moments"]) }),
+  z.object({ kind: z.literal("suggested"), count: z.number() }),
   z.object({ kind: z.literal("poll-opened"), question: z.string() }),
   z.object({ kind: z.literal("huddle-invite"), huddleId: z.string(), fromName: z.string() }),
   z.object({ kind: z.literal("huddle-declined"), name: z.string() }),

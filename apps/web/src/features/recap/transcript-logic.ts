@@ -1,25 +1,37 @@
 import { offsetInRecording, type Recording, type TranscriptSegment } from "@lumio/shared";
 
+export type PlayPoint = { recordingId: string; seconds: number };
+
 export type Line = TranscriptSegment & {
   /** The recording this line can be played in, and where; null if it was not recorded. */
-  play: { recordingId: string; seconds: number } | null;
+  play: PlayPoint | null;
   /** Seconds since the meeting started, for lines outside any recording. */
   elapsed: number;
 };
 
+/** The first finished recording that covers this stretch of the meeting. */
+export function findInRecordings(span: Pick<TranscriptSegment, "startedAt" | "endedAt">, recordings: Recording[]): PlayPoint | null {
+  for (const recording of recordings) {
+    const seconds = recording.status === "ready" ? offsetInRecording(span, recording) : null;
+    if (seconds !== null) {
+      return { recordingId: recording.id, seconds };
+    }
+  }
+  return null;
+}
+
+/** What was being said at any point between two times. */
+export function linesBetween(lines: Line[], from: string, to: string): Line[] {
+  return lines.filter((line) => line.endedAt >= from && line.startedAt <= to);
+}
+
 export function buildLines(transcript: TranscriptSegment[], recordings: Recording[], sessionStartedAt: string): Line[] {
   const start = new Date(sessionStartedAt).getTime();
-  return transcript.map((segment) => {
-    let play: Line["play"] = null;
-    for (const recording of recordings) {
-      const seconds = recording.status === "ready" ? offsetInRecording(segment, recording) : null;
-      if (seconds !== null) {
-        play = { recordingId: recording.id, seconds };
-        break;
-      }
-    }
-    return { ...segment, play, elapsed: Math.max(0, (new Date(segment.startedAt).getTime() - start) / 1000) };
-  });
+  return transcript.map((segment) => ({
+    ...segment,
+    play: findInRecordings(segment, recordings),
+    elapsed: Math.max(0, (new Date(segment.startedAt).getTime() - start) / 1000),
+  }));
 }
 
 /** The line being said at this point of a recording: the last one that has started. */

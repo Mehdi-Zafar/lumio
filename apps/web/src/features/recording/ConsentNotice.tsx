@@ -6,10 +6,13 @@ import { toast } from "@/lib/toast";
 import { useConsent } from "./consent-store";
 import { useRoomState } from "./room-state";
 
-/** Tells everyone, including late joiners and guests, when the call starts being recorded or transcribed. */
+/**
+ * Tells everyone, including late joiners and guests, when the call starts being recorded or transcribed, or the
+ * AI assistant is turned on.
+ */
 export function ConsentNotice() {
   const room = useRoomContext();
-  const { recording, recordingFailed, transcription } = useRoomState();
+  const { recording, recordingFailed, transcription, assistant } = useRoomState();
   const known = useConsent((state) => state.known);
   const acknowledge = useConsent((state) => state.acknowledge);
   const forgetStopped = useConsent((state) => state.forgetStopped);
@@ -24,12 +27,13 @@ export function ConsentNotice() {
   }, [recording, recordingFailed]);
 
   useEffect(() => {
-    forgetStopped({ recording, transcription });
-  }, [recording, transcription, forgetStopped]);
+    forgetStopped({ recording, transcription, assistant });
+  }, [recording, transcription, assistant, forgetStopped]);
 
-  const open = (recording && !known.recording) || (transcription && !known.transcription);
+  const newCapture = (recording && !known.recording) || (transcription && !known.transcription);
+  const open = newCapture || (assistant && !known.assistant);
   const what = recording && transcription ? "recorded and transcribed" : recording ? "recorded" : "transcribed";
-  const title = `This meeting is being ${what}`;
+  const title = newCapture ? `This meeting is being ${what}` : "The AI assistant is on";
 
   useEffect(() => {
     if (open) {
@@ -37,7 +41,7 @@ export function ConsentNotice() {
     }
   }, [open, title]);
 
-  const accept = () => acknowledge({ recording, transcription });
+  const accept = () => acknowledge({ recording, transcription, assistant });
 
   return (
     <Dialog
@@ -52,6 +56,9 @@ export function ConsentNotice() {
         <>
           {recording ? "Video, audio and shared screens are being saved. " : null}
           {transcription ? "What you say is written down, shown as captions and saved. " : null}
+          {assistant
+            ? "An AI assistant reads what is said and written here, to suggest decisions and tasks, catch people up and summarise the meeting. "
+            : null}
           People in the meeting can see it afterwards on the meeting page. If you do not agree, leave the meeting.
         </>
       }

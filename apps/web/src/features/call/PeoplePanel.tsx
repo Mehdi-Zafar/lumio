@@ -7,6 +7,7 @@ import { DropdownMenu } from "radix-ui";
 import { useState } from "react";
 import { useRoomState } from "@/features/recording/room-state";
 import { useSideRooms } from "@/features/side-rooms/use-side-room";
+import { TalkTimeCard } from "@/features/talk-time/TalkTimeCard";
 import { api, ApiError } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { useCallInfo } from "./call-context";
@@ -69,6 +70,7 @@ export function PeoplePanel({ waiting }: { waiting: WaitingParticipant[] }) {
             ))}
           </ul>
         </section>
+      <TalkTimeCard />
     </div>
   );
 }

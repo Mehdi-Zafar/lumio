@@ -2,6 +2,8 @@ export type ThemeMode = "system" | "light" | "dark";
 export type ResolvedTheme = "light" | "dark";
 
 export const THEME_STORAGE_KEY = "lumio.theme";
+/** Appearance the boot script applies before first paint. */
+export const APPEARANCE_STORAGE_KEY = "lumio.prefs";
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 
 export function isThemeMode(value: unknown): value is ThemeMode {

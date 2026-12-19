@@ -43,6 +43,13 @@
       "when": 1797203275081,
       "tag": "0005_round_king_bedlam",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797247373535,
+      "tag": "0006_chubby_firedrake",
+      "breakpoints": true
     }
   ]
 }

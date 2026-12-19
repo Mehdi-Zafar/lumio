@@ -18,13 +18,17 @@ import { networkRoutes } from "./routes/network";
 import { recordingRoutes } from "./routes/recordings";
 import { workspaceRoutes } from "./routes/workspace";
 import { activityRoutes } from "./routes/activities";
+import { outcomeRoutes } from "./routes/outcomes";
 import { sideRoomRoutes } from "./routes/side-rooms";
 import { wsRoutes } from "./routes/ws";
 import { RealtimeHub } from "./realtime/hub";
 import { createActivities, type ActivitiesService } from "./services/activities";
+import { createAssistant, type Assistant } from "./services/assistant";
 import { createCalls, type Calls } from "./services/calls";
 import { createCollab, type Collab } from "./services/collab";
 import { createInCall } from "./services/in-call";
+import { createLlm } from "./services/llm";
+import { createOutcomes, type Outcomes } from "./services/outcomes";
 import { createChat, type Chat } from "./services/chat";
 import { createContacts, type Contacts } from "./services/contacts";
 import { createLobby, type Lobby } from "./services/lobby";
@@ -62,6 +66,8 @@ export type AppDeps = {
   activities: ActivitiesService;
   collab: Collab;
   sideRooms: SideRooms;
+  outcomes: Outcomes;
+  assistant: Assistant;
 };
 
 declare module "fastify" {
@@ -108,6 +114,9 @@ export async function buildServer(config: Config): Promise<FastifyInstance> {
   const sideRooms = createSideRooms({ redis, livekit, moderation, publishState: roomState.publish });
   const collab = createCollab({ db: database.db, redisUrl: config.REDIS_URL, livekit, log: app.log });
   const inCall = createInCall(database.db, livekit, sessions);
+  const outcomes = createOutcomes(database.db, redis);
+  const llm = createLlm(config);
+  const assistant = createAssistant({ db: database.db, redis, config, llm, livekit, sessions, transcription, roomState, outcomes, log: app.log });
   // Removal from a meeting closes that person's shared documents on every instance.
   hub.onRevoked((userId, topic) => {
     if (topic.startsWith("doc:")) {
@@ -158,16 +167,21 @@ export async function buildServer(config: Config): Promise<FastifyInstance> {
     activities,
     collab,
     sideRooms,
+    outcomes,
+    assistant,
   });
   app.decorateRequest("sessionUser", null);
 
-  // Background jobs: ring timeouts every few seconds, recordings whose webhooks were lost and missing
-  // transcription agents every 15 seconds, abandoned uploads hourly.
+  // Background jobs: ring timeouts and the assistant every few seconds, recordings whose webhooks were lost and
+  // missing transcription agents every 15 seconds, abandoned uploads hourly.
   // All are safe on several instances.
   const jobs = [
     setInterval(() => {
       calls.sweep().catch((error: unknown) => app.log.warn({ err: error instanceof Error ? error.message : error }, "call sweep failed"));
     }, 3000),
+    setInterval(() => {
+      assistant.tick().catch((error: unknown) => app.log.warn({ err: error instanceof Error ? error.message : error }, "assistant job failed"));
+    }, 5000),
     setInterval(() => {
       recordings.reconcile().catch((error: unknown) => app.log.warn({ err: error instanceof Error ? error.message : error }, "recording check failed"));
       transcription.recover().catch((error: unknown) => app.log.warn({ err: error instanceof Error ? error.message : error }, "transcription check failed"));
@@ -233,10 +247,15 @@ export async function buildServer(config: Config): Promise<FastifyInstance> {
   await app.register(recordingRoutes, { prefix: "/api" });
   await app.register(activityRoutes(inCall), { prefix: "/api" });
   await app.register(sideRoomRoutes(inCall), { prefix: "/api" });
+  await app.register(outcomeRoutes(inCall), { prefix: "/api" });
   await app.register(chatRoutes(chat), { prefix: "/api" });
   await app.register(workspaceRoutes({ contacts, presence, calls, notifications }), { prefix: "/api" });
 
-  app.get("/api/config", async () => ({ googleSignIn: googleEnabled(config), transcription: transcription.available }));
+  app.get("/api/config", async () => ({
+    googleSignIn: googleEnabled(config),
+    transcription: transcription.available,
+    assistant: assistant.available,
+  }));
 
   return app;
 }

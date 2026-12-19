@@ -37,7 +37,7 @@ export function useActivities() {
 export function useActivityAction() {
   const { code, meetingId } = useCallInfo();
   const queryClient = useQueryClient();
-  return async (path: string, method: "POST" | "DELETE", body?: unknown): Promise<boolean> => {
+  return async (path: string, method: "POST" | "PATCH" | "DELETE", body?: unknown): Promise<boolean> => {
     try {
       await api(`/meetings/${code}${path}`, { method, ...(body === undefined ? {} : { body }) });
       await queryClient.invalidateQueries({ queryKey: ["activities", meetingId] });
@@ -79,8 +79,17 @@ export function useActivityNotices(onHuddleDeclined: () => void) {
       case "changed":
         void queryClient.invalidateQueries({ queryKey: ["activities", meetingId] });
         return;
+      case "suggested": {
+        void queryClient.invalidateQueries({ queryKey: ["activities", meetingId] });
+        const ui = useCallUi.getState();
+        if (ui.panel !== "outcomes" && ui.floating !== "outcomes") {
+          const what = notice.count === 1 ? "a decision or task" : `${notice.count} decisions or tasks`;
+          toast(`The assistant noticed ${what}`, "info", { label: "Review", run: () => useCallUi.getState().setPanel("outcomes") });
+        }
+        return;
+      }
       case "poll-opened":
-        if (useCallUi.getState().panel !== "activities") {
+        if (useCallUi.getState().panel !== "activities" && useCallUi.getState().floating !== "activities") {
           toast(`New poll: ${notice.question}`, "info", { label: "Vote", run: () => useCallUi.getState().setPanel("activities") });
         }
         return;

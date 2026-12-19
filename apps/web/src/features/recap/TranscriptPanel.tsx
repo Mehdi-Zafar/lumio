@@ -70,7 +70,8 @@ export function TranscriptPanel({ lines, query, currentId, onPlay, onDelete }: P
 }
 
 function TranscriptRow({ line, query, current, onPlay }: { line: Line; query: string; current: boolean; onPlay: (line: Line) => void }) {
-  const position = formatPosition(line.play ? line.play.seconds : line.elapsed);
+  // Time into the meeting, like the rest of the page, so the clock does not restart where a recording begins.
+  const position = formatPosition(line.elapsed);
   const body = (
     <>
       <span className={cn("w-12 shrink-0 pt-0.5 font-mono text-12", line.play ? "text-accent-text" : "text-muted")}>{position}</span>

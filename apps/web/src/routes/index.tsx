@@ -2,15 +2,17 @@ import { extractMeetingCode } from "@lumio/shared";
 import { Button, Spinner, TextField } from "@lumio/ui";
 import { useMutation } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { LogOut, MessagesSquare, Plus } from "lucide-react";
+import { Lock, LogOut, MessagesSquare, Palette, Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { FormError } from "@/components/AuthLayout";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { badgeCount } from "@/features/chat/ChatSync";
 import { useConversations } from "@/features/chat/Sidebar";
+import { createEncryptedMeeting, createMeeting } from "@/features/encryption/create-meeting";
+import { usePreferences } from "@/features/preferences/store";
 import { PersonalRoom, RecentMeetings, ScheduleButton, UpcomingMeetings } from "@/features/schedule/HomeMeetings";
 import { Toaster } from "@/lib/toast";
-import { api, ApiError } from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import { authClient, isGuest } from "@/lib/auth-client";
 
 export const Route = createFileRoute("/")({
@@ -22,10 +24,12 @@ function Home() {
   const navigate = useNavigate();
   const signedIn = Boolean(session.data) && !isGuest(session.data);
 
-  const createMeeting = useMutation({
-    mutationFn: () => api<{ code: string }>("/meetings", { method: "POST", body: {} }),
-    onSuccess: ({ code }) => navigate({ to: "/m/$code", params: { code } }),
+  const newMeeting = useMutation({
+    mutationFn: (encrypted: boolean) => (encrypted ? createEncryptedMeeting() : createMeeting()),
+    // An encrypted meeting's key travels in the address, after "#".
+    onSuccess: ({ code, hash }) => navigate({ to: "/m/$code", params: { code }, ...(hash ? { hash } : {}) }),
   });
+  const setCustomizing = usePreferences((state) => state.setCustomizing);
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -33,6 +37,7 @@ function Home() {
         <span className="font-display text-22 text-accent-text">Lumio</span>
         <div className="flex items-center gap-3">
           <ThemeSwitcher className="hidden sm:inline-flex" />
+          <Button variant="ghost" size="sm" aria-label="Customize" icon={<Palette aria-hidden className="size-4" />} onClick={() => setCustomizing(true)} />
           {session.isPending ? (
             <Spinner label="Loading account" />
           ) : signedIn ? (
@@ -70,14 +75,23 @@ function Home() {
                   variant="accent"
                   size="lg"
                   icon={<Plus aria-hidden className="size-5" />}
-                  loading={createMeeting.isPending}
-                  onClick={() => createMeeting.mutate()}
+                  loading={newMeeting.isPending && !newMeeting.variables}
+                  onClick={() => newMeeting.mutate(false)}
                 >
                   New meeting
                 </Button>
                 <ScheduleButton />
+                <Button
+                  variant="ghost"
+                  size="lg"
+                  icon={<Lock aria-hidden className="size-4" />}
+                  loading={newMeeting.isPending && newMeeting.variables === true}
+                  onClick={() => newMeeting.mutate(true)}
+                >
+                  Encrypted meeting
+                </Button>
               </div>
-              <FormError message={createMeeting.error instanceof ApiError ? createMeeting.error.message : null} />
+              <FormError message={newMeeting.error instanceof ApiError ? newMeeting.error.message : null} />
               <UpcomingMeetings />
               <PersonalRoom />
               <RecentMeetings />

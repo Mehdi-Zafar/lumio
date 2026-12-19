@@ -10,9 +10,10 @@ import { formatDateTime, formatLength } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { RecapAgenda, RecapPolls, RecapQuestions } from "./RecapActivities";
 import { RecapDocument } from "./RecapDocument";
+import { meetingTimes, RecapDecisions, RecapMoments, RecapSummary } from "./RecapOutcomes";
 import { RecordingPlayer } from "./RecordingPlayer";
 import { TranscriptPanel } from "./TranscriptPanel";
-import { buildLines, currentLineId, matches, type Line } from "./transcript-logic";
+import { buildLines, currentLineId, matches, type PlayPoint } from "./transcript-logic";
 
 type Doomed = { kind: "recording"; recording: Recording } | { kind: "transcript" };
 
@@ -34,20 +35,19 @@ export function RecapView({ recap, me }: { recap: Recap; me: string }) {
   );
   const onTime = useCallback((seconds: number) => setTime(seconds), []);
 
-  function play(line: Line) {
-    if (!line.play) {
-      return;
-    }
+  function play(point: PlayPoint) {
     const video = videoRef.current;
-    if (selected?.id === line.play.recordingId && video && video.readyState > 0) {
-      video.currentTime = line.play.seconds;
-      setTime(line.play.seconds);
+    video?.scrollIntoView({ block: "nearest" });
+    if (selected?.id === point.recordingId && video && video.readyState > 0) {
+      video.currentTime = point.seconds;
+      setTime(point.seconds);
       void video.play().catch(() => {});
       return;
     }
-    pendingSeek.current = line.play.seconds;
-    setChosen(line.play.recordingId);
+    pendingSeek.current = point.seconds;
+    setChosen(point.recordingId);
   }
+  const times = meetingTimes(recap);
 
   const { startedAt, endedAt } = recap.session;
   return (
@@ -82,6 +82,10 @@ export function RecapView({ recap, me }: { recap: Recap; me: string }) {
         />
       </div>
 
+      <RecapSummary recap={recap} query={query} times={times} onPlay={play} />
+      <RecapDecisions outcomes={recap.outcomes} query={query} times={times} onPlay={play} />
+      <RecapMoments moments={recap.moments} lines={lines} query={query} times={times} onPlay={play} />
+
       {/* Recording, transcript, chat on a phone; on a wide screen the transcript sits beside the other two. */}
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:grid-rows-[auto_1fr]">
         <div className="min-w-0 lg:col-start-1">
@@ -101,7 +105,7 @@ export function RecapView({ recap, me }: { recap: Recap; me: string }) {
             lines={lines}
             query={query}
             currentId={currentId}
-            onPlay={play}
+            onPlay={(line) => line.play && play(line.play)}
             onDelete={recap.isHost ? () => setDoomed({ kind: "transcript" }) : null}
           />
         </div>
@@ -183,7 +187,11 @@ function DeleteDialog({ sessionId, doomed, onClose }: { sessionId: string; doome
         }
       }}
       title={`Delete this ${what}?`}
-      description="It is removed for everyone and cannot be recovered."
+      description={
+        what === "transcript"
+          ? "The transcript and the summary made from it are removed for everyone and cannot be recovered. Confirmed decisions and tasks stay."
+          : "It is removed for everyone and cannot be recovered."
+      }
     >
       <div className="flex justify-end gap-2">
         <Button variant="ghost" onClick={onClose}>

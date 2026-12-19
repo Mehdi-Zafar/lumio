@@ -230,10 +230,10 @@ export async function setCohost(db: Database, meetingId: string, userId: string,
 export async function saveSettings(db: Database, row: MeetingRow, settings: MeetingSettings): Promise<void> {
   await db.update(meeting).set({ settings }).where(eq(meeting.id, row.id));
   if (row.kind === "personal") {
-    // Security choices carry into the next use of the room; a lock and transcription do not.
+    // Security choices carry into the next use of the room; a lock, transcription and the assistant do not.
     await db
       .update(personalRoom)
-      .set({ settings: { ...settings, locked: false, transcription: false } })
+      .set({ settings: { ...settings, locked: false, transcription: false, assistant: false } })
       .where(eq(personalRoom.userId, row.hostId));
   }
 }
@@ -304,10 +304,10 @@ export async function markRoomStarted(db: Database, meetingId: string): Promise<
 export async function markRoomFinished(db: Database, meetingId: string): Promise<void> {
   const now = new Date();
   await db.transaction(async (tx) => {
-    // Transcription is opted into per meeting, so the next run starts with it off.
+    // Transcription and the assistant are opted into per meeting, so the next run starts with them off.
     await tx
       .update(meeting)
-      .set({ status: "ended", endedAt: now, settings: sql`${meeting.settings} - 'transcription'` })
+      .set({ status: "ended", endedAt: now, settings: sql`${meeting.settings} - 'transcription' - 'assistant'` })
       .where(eq(meeting.id, meetingId));
     await tx
       .update(meetingParticipant)

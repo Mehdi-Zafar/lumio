@@ -1,6 +1,7 @@
 import type { JoinResponse } from "@lumio/shared";
-import { DisconnectReason, Room, RoomEvent, Track, VideoPresets, type RoomOptions } from "livekit-client";
+import { DisconnectReason, RoomEvent, Track, VideoPresets, type Room, type RoomOptions } from "livekit-client";
 import { useEffect, useState } from "react";
+import { createRoom } from "@/features/encryption/room";
 import { AUDIO_CAPTURE, VIDEO_CAPTURE } from "@/features/media/use-preview-tracks";
 import type { JoinChoices } from "@/features/prejoin/PreJoin";
 
@@ -46,7 +47,7 @@ function endFor(reason: DisconnectReason | undefined): CallEnd {
  * off between screens), applies the chosen speaker, and reports how the call ended.
  */
 export function useCallRoom(join: JoinResponse, choices: JoinChoices) {
-  const [room] = useState(() => new Room(roomOptions));
+  const [{ room, ready }] = useState(() => createRoom(roomOptions, choices.encryptionKey));
   const [status, setStatus] = useState<CallStatus>({ phase: "connecting" });
 
   useEffect(() => {
@@ -56,6 +57,7 @@ export function useCallRoom(join: JoinResponse, choices: JoinChoices) {
 
     const connect = async () => {
       try {
+        await ready();
         await room.connect(join.serverUrl, join.token);
         if (cancelled) {
           return;
@@ -81,7 +83,7 @@ export function useCallRoom(join: JoinResponse, choices: JoinChoices) {
       room.off(RoomEvent.Disconnected, onDisconnected);
       void room.disconnect();
     };
-  }, [room, join, choices]);
+  }, [room, ready, join, choices]);
 
   return { room, status };
 }

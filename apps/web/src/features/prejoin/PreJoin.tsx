@@ -1,9 +1,11 @@
 import { describePresent, describeRecurrence, DisplayName, nextOccurrence, type MeetingSummary } from "@lumio/shared";
 import { Avatar, Button, Chip, cn, SelectField, Spinner, TextField, tileColorClass } from "@lumio/ui";
 import type { LocalAudioTrack, LocalVideoTrack } from "livekit-client";
-import { Mic, MicOff, Sparkles, Video, VideoOff } from "lucide-react";
+import { Lock, Mic, MicOff, Sparkles, Video, VideoOff } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { FormError } from "@/components/AuthLayout";
+import { keyCheck, keyFrom, rememberKey } from "@/features/encryption/keys";
+import { encryptionSupported } from "@/features/encryption/room";
 import { backgroundEffectsSupported, setBlur } from "@/features/media/background";
 import { loadDevicePrefs, saveDevicePrefs } from "@/features/media/device-prefs";
 import { describeMediaProblem } from "@/features/media/media-errors";
@@ -23,6 +25,8 @@ export type JoinChoices = {
   speakerDeviceId: string | undefined;
   blur: boolean;
   passcode: string | undefined;
+  /** The key of an end-to-end encrypted meeting; null otherwise. Stays in this browser. */
+  encryptionKey: string | null;
   /** Live preview tracks handed to the call so it starts instantly without re-opening devices. */
   audioTrack: LocalAudioTrack | undefined;
   videoTrack: LocalVideoTrack | undefined;
@@ -30,6 +34,8 @@ export type JoinChoices = {
 
 type Props = {
   summary: MeetingSummary;
+  /** The meeting key from the invite link or an earlier visit, for an encrypted meeting. */
+  initialKey: string | null;
   /** Guests type a name; account holders join under their account name. */
   askName: boolean;
   defaultName: string;
@@ -43,11 +49,12 @@ type Props = {
   onJoin: (choices: JoinChoices) => void;
 };
 
-export function PreJoin({ summary, askName, defaultName, joining, error, needsPasscode, passcodeError, failedAttempts, onJoin }: Props) {
+export function PreJoin({ summary, initialKey, askName, defaultName, joining, error, needsPasscode, passcodeError, failedAttempts, onJoin }: Props) {
   const [prefs, setPrefs] = useState(loadDevicePrefs);
   const [name, setName] = useState(defaultName);
   const [nameError, setNameError] = useState<string | undefined>();
   const [passcode, setPasscode] = useState("");
+  const encryption = useMeetingKey(summary, initialKey);
   const preview = usePreviewTracks(prefs);
   const level = useAudioLevel(preview.audio.track?.mediaStreamTrack);
   const blurSupported = backgroundEffectsSupported();
@@ -76,7 +83,7 @@ export function PreJoin({ summary, askName, defaultName, joining, error, needsPa
 
   const network = useNetworkCheck();
 
-  function submit(event: FormEvent) {
+  async function submit(event: FormEvent) {
     event.preventDefault();
     const parsedName = DisplayName.safeParse(name);
     if (askName && !parsedName.success) {
@@ -84,6 +91,13 @@ export function PreJoin({ summary, askName, defaultName, joining, error, needsPa
       return;
     }
     setNameError(undefined);
+    let encryptionKey: string | null = null;
+    if (encryption.required) {
+      encryptionKey = await encryption.verify();
+      if (!encryptionKey) {
+        return;
+      }
+    }
     onJoin({
       displayName: parsedName.success ? parsedName.data : defaultName,
       // A track that is still starting is acquired by the call itself; only a real device problem turns it off.
@@ -94,6 +108,7 @@ export function PreJoin({ summary, askName, defaultName, joining, error, needsPa
       speakerDeviceId: prefs.speakerDeviceId,
       blur: prefs.blur,
       passcode: needsPasscode ? passcode.trim() : undefined,
+      encryptionKey,
       audioTrack: preview.audio.handOff(),
       videoTrack: preview.video.handOff(),
     });
@@ -161,7 +176,7 @@ export function PreJoin({ summary, askName, defaultName, joining, error, needsPa
         ) : null}
       </section>
 
-      <form onSubmit={submit} className="flex flex-col gap-5" noValidate>
+      <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-5" noValidate>
         <p className="font-display text-22 text-accent-text">Lumio</p>
         <h1 className="text-40 leading-tight">Ready to join {summary.title}?</h1>
         <p className="text-16 text-muted" aria-live="polite">
@@ -219,11 +234,17 @@ export function PreJoin({ summary, askName, defaultName, joining, error, needsPa
           />
         ) : null}
 
+        {encryption.required ? <EncryptionSetup {...encryption} /> : null}
+
         <NetworkStatus result={network} />
         <FormError message={error} />
-        <ConsentLine recording={summary.recording} transcription={summary.settings.transcription} />
+        <ConsentLine
+          recording={summary.recording}
+          transcription={summary.settings.transcription}
+          assistant={summary.settings.assistant}
+        />
 
-        <Button type="submit" variant="accent" size="lg" loading={joining} className="w-full">
+        <Button type="submit" variant="accent" size="lg" loading={joining} disabled={encryption.required && !encryption.supported} className="w-full">
           Join meeting
         </Button>
       </form>
@@ -246,15 +267,75 @@ function ScheduleLine({ summary }: { summary: MeetingSummary }) {
 }
 
 /** Said before joining, so nobody is recorded without knowing. */
-function ConsentLine({ recording, transcription }: { recording: boolean; transcription: boolean }) {
+function ConsentLine({ recording, transcription, assistant }: { recording: boolean; transcription: boolean; assistant: boolean }) {
   if (!recording && !transcription) {
     return null;
   }
   const what = recording && transcription ? "recorded and transcribed" : recording ? "recorded" : "transcribed";
   return (
     <p role="note" className="rounded-card border border-accent bg-surface px-4 py-3 text-14">
-      This meeting is being {what}. If you join, you will be included.
+      This meeting is being {what}. {assistant ? "An AI assistant reads what is said and written. " : ""}If you join, you will be
+      included.
     </p>
+  );
+}
+
+/** The key of an encrypted meeting: taken from the link, or pasted in, and checked before joining. */
+function useMeetingKey(summary: MeetingSummary, initialKey: string | null) {
+  const [value, setValue] = useState(initialKey ?? "");
+  const [error, setError] = useState<string | undefined>();
+  const check = summary.settings.encryptionCheck;
+
+  async function verify(): Promise<string | null> {
+    const key = keyFrom(value);
+    if (!key || (await keyCheck(key)) !== check) {
+      setError(value.trim() ? "That is not this meeting's key." : "Paste the invite link or the key to join.");
+      return null;
+    }
+    setError(undefined);
+    rememberKey(summary.code, key);
+    return key;
+  }
+
+  return {
+    required: summary.settings.encrypted,
+    supported: encryptionSupported(),
+    /** The link brought the right-looking key, so there is nothing to type. */
+    fromLink: initialKey !== null && !error,
+    value,
+    setValue,
+    error,
+    verify,
+  };
+}
+
+function EncryptionSetup({ supported, fromLink, value, setValue, error }: ReturnType<typeof useMeetingKey>) {
+  return (
+    <div className="flex flex-col gap-3 rounded-card border border-teal bg-surface px-4 py-3">
+      <p className="flex items-center gap-2 text-14 font-semibold">
+        <Lock aria-hidden className="size-4 text-teal" />
+        End-to-end encrypted
+      </p>
+      <p className="text-13 text-muted">
+        Voices, video and shared screens are readable only with the meeting's key. Recording, transcription and the AI assistant are
+        unavailable.
+      </p>
+      {!supported ? (
+        <p role="alert" className="text-14 font-semibold text-danger">
+          This browser cannot join encrypted meetings. Try a current version of Chrome, Edge, Firefox or Safari.
+        </p>
+      ) : fromLink ? (
+        <p className="text-13 text-muted">The key came with your link.</p>
+      ) : (
+        <TextField
+          label="Meeting key or full invite link"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          autoComplete="off"
+          error={error}
+        />
+      )}
+    </div>
   );
 }
 

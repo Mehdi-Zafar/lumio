@@ -2,7 +2,7 @@ import type { RoomState } from "@lumio/shared";
 import { create } from "zustand";
 
 /** The parts of the room state that need consent. */
-type Captured = Pick<RoomState, "recording" | "transcription">;
+type Captured = Pick<RoomState, "recording" | "transcription" | "assistant">;
 
 type ConsentState = {
   /** What this person already knows is happening, so they are told once each time it starts. */
@@ -14,7 +14,7 @@ type ConsentState = {
   reset: () => void;
 };
 
-const nothing: Captured = { recording: false, transcription: false };
+const nothing: Captured = { recording: false, transcription: false, assistant: false };
 
 export const useConsent = create<ConsentState>((set) => ({
   known: nothing,
@@ -24,6 +24,7 @@ export const useConsent = create<ConsentState>((set) => ({
       known: {
         recording: previous.known.recording && current.recording,
         transcription: previous.known.transcription && current.transcription,
+        assistant: previous.known.assistant && current.assistant,
       },
     })),
   reset: () => set({ known: nothing }),

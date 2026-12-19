@@ -23,7 +23,7 @@ export function createSessions(db: Database) {
     if (exists.length === 0) {
       return null;
     }
-    await db.insert(meetingSession).values({ id: randomUUID(), meetingId, roomSid }).onConflictDoNothing();
+    await db.insert(meetingSession).values({ id: randomUUID(), meetingId, roomSid, startedAt: new Date() }).onConflictDoNothing();
     const rows = await db.select().from(meetingSession).where(eq(meetingSession.roomSid, roomSid)).limit(1);
     const row = rows[0];
     return row && row.meetingId === meetingId ? row : null;
@@ -39,6 +39,16 @@ export function createSessions(db: Database) {
       .insert(sessionAttendee)
       .values({ sessionId, userId, displayName, isGuest: Boolean(account.isAnonymous) })
       .onConflictDoUpdate({ target: [sessionAttendee.sessionId, sessionAttendee.userId], set: { displayName, leftAt: null } });
+  }
+
+  /** When this person first connected in this run. */
+  async function joinedAt(sessionId: string, userId: string): Promise<Date | null> {
+    const rows = await db
+      .select({ joinedAt: sessionAttendee.joinedAt })
+      .from(sessionAttendee)
+      .where(and(eq(sessionAttendee.sessionId, sessionId), eq(sessionAttendee.userId, userId)))
+      .limit(1);
+    return rows[0]?.joinedAt ?? null;
   }
 
   async function attendeeLeft(sessionId: string, userId: string): Promise<void> {
@@ -146,7 +156,7 @@ export function createSessions(db: Database) {
     return rows[0]?.startedAt ?? null;
   }
 
-  return { ensure, attendeeJoined, attendeeLeft, close, markRemoved, accessible, require, attendees, nextStart };
+  return { ensure, attendeeJoined, joinedAt, attendeeLeft, close, markRemoved, accessible, require, attendees, nextStart };
 }
 
 export type Sessions = ReturnType<typeof createSessions>;

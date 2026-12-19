@@ -147,9 +147,12 @@ export function createChat(db: Database, hub: RealtimeHub, storage: Storage, not
     if (userIds.length === 0) {
       return [];
     }
+    // Messages are stamped with this process's clock, so the read marker must be too: the database's own `now()`
+    // can run ahead (170 ms here), and a first message sent soon after joining would then count as already read.
+    const joinedAt = new Date();
     const inserted = await db
       .insert(conversationMember)
-      .values(userIds.map((userId) => ({ conversationId, userId })))
+      .values(userIds.map((userId) => ({ conversationId, userId, lastReadAt: joinedAt })))
       .onConflictDoNothing()
       .returning({ userId: conversationMember.userId });
     return inserted.map((row) => row.userId);

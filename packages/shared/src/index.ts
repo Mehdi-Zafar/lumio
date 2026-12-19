@@ -7,3 +7,5 @@ export * from "./schedule";
 export * from "./recording";
 export * from "./activities";
 export * from "./side-rooms";
+export * from "./assistant";
+export * from "./preferences";

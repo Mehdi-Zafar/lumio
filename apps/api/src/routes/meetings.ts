@@ -64,8 +64,14 @@ export function meetingRoutes(livekit: LiveKit, lobby: Lobby, moderation: Modera
     app.post("/meetings", async (request, reply) => {
       const viewer = requireAccount(request);
       const input = parse(CreateMeetingInput, request.body ?? {});
+      if (input.encryptionCheck && input.schedule) {
+        // The key lives in the invite link, which calendar entries made by the server cannot carry.
+        throw new AppError("bad_request", "Only a meeting that starts now can be end-to-end encrypted.");
+      }
       const settings = MeetingSettings.parse({
         waitingRoom: input.waitingRoom,
+        encrypted: Boolean(input.encryptionCheck),
+        encryptionCheck: input.encryptionCheck,
         passcodeHash: input.passcode ? await hashPasscode(input.passcode) : null,
       });
       const row = await createMeeting(db, viewer, { title: input.title, schedule: input.schedule, settings });

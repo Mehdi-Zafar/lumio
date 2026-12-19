@@ -20,7 +20,7 @@
   --shape-dock: calc(24px * var(--radius-scale));
 
   /* ---- Spacing (4px base; density scales it) ---- */
-  --density: 1;
+  --density: var(--density-choice, 1);
   --space-unit: calc(4px * var(--density));
   --screen-pad: 20px;
   --touch-target: 44px;
@@ -87,6 +87,21 @@
   --raised-hover: color-mix(in srgb, var(--raised) 88%, var(--text));
   --accent-glow: color-mix(in srgb, var(--accent) 28%, transparent);
   --shadow-float: 0 12px 36px rgb(20 24 33 / 0.12);
+}
+
+/* Touch screens keep full-size targets whatever density was chosen. */
+@media (pointer: coarse) {
+  :root {
+    --density: max(1, var(--density-choice, 1));
+  }
+}
+
+/* A custom accent brings its own readable text shades (set by the app and the boot script). */
+:root[data-accent="custom"][data-theme="dark"] {
+  --accent-text: var(--accent-text-dark);
+}
+:root[data-accent="custom"][data-theme="light"] {
+  --accent-text: var(--accent-text-light);
 }
 
 @media (prefers-reduced-motion: reduce) {

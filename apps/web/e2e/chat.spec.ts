@@ -121,4 +121,48 @@ test.describe("phase 3: chat", () => {
     await expect(messages(daniyal.page).locator("strong")).toHaveText("10am");
     await expect(daniyal.page.locator(`[data-testid="conversation-link"][data-unread]`).filter({ hasText: name })).toHaveCount(0);
   });
+
+  test("typing straight after picking a mention stays where it was typed, on a slow machine too", async ({ page, browser }) => {
+    // Animation frames stretched out, as when the machine is busy.
+    await page.addInitScript(() => {
+      window.requestAnimationFrame = (callback) => window.setTimeout(() => callback(performance.now()), 600);
+    });
+    await signUp(page, "Sara Ahmed");
+    const bilal = await newAccount(browser, "Bilal Khan");
+    await openDmWith(page, bilal.email, "Bilal Khan");
+
+    const box = composer(page, "Message Bilal Khan");
+    await box.click();
+    await page.keyboard.type("Hi @Bil");
+    await expect(page.getByRole("option", { name: /Bilal Khan/ })).toBeVisible();
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("can you check this?", { delay: 100 });
+    await expect(box).toHaveValue("Hi @Bilal Khan can you check this?");
+  });
+
+  test("a message sent while the recipient is still subscribing shows as unread", async ({ page, browser }) => {
+    await signUp(page, "Sara Ahmed");
+    const bilal = await newAccount(browser, "Bilal Khan");
+    await openDmWith(page, bilal.email, "Bilal Khan");
+
+    // Bilal's subscriptions to conversations reach the server late, as they can when it is busy.
+    await bilal.page.routeWebSocket(/\/ws$/, (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((message) => {
+        const text = String(message);
+        if (text.includes('"subscribe"') && text.includes("conv:")) {
+          setTimeout(() => server.send(message), 3000);
+        } else {
+          server.send(message);
+        }
+      });
+    });
+    await bilal.page.goto("/chat");
+    await expect(bilal.page.getByRole("link", { name: "Sara Ahmed", exact: true })).toBeVisible();
+
+    const box = composer(page, "Message Bilal Khan");
+    await box.fill("Are you there?");
+    await box.press("Enter");
+    await expect(bilal.page.getByRole("link", { name: "Sara Ahmed, 1 unread" })).toBeVisible();
+  });
 });

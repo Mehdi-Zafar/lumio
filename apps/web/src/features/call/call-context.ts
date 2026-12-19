@@ -9,6 +9,8 @@ export type CallInfo = {
   conversationId: string;
   /** Set when this call was started by ringing people from chat (the caller's view). */
   callId: string | null;
+  /** The key of an end-to-end encrypted meeting; null for an ordinary one. Never sent to the server. */
+  encryptionKey: string | null;
 };
 
 export const CallContext = createContext<CallInfo | null>(null);

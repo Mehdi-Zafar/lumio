@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import type { Recap } from "@lumio/shared";
 import { expect, test, type Page } from "@playwright/test";
 import { composer, hostNewMeeting, joinFromPreJoin, messages, moreMenu, newAccount } from "./helpers";
 
@@ -100,12 +101,19 @@ test("a recorded and transcribed meeting plays back with its transcript", async 
     await expect(lines.first()).toContainText("Hina Noor");
     await expect(page.getByRole("list", { name: "Who was there" })).toContainText("Omar Khan");
 
-    // Choosing a line plays the recording from that moment, and the line is marked.
-    const chosen = lines.filter({ has: page.getByRole("button") }).last();
+    // Choosing a line plays the recording from that moment, and the line is marked. The line is stamped with
+    // the time into the meeting; where that falls in the video depends on when the recording started.
+    const index = await lines.evaluateAll((rows) => rows.map((row) => row.querySelector("button") !== null).lastIndexOf(true));
+    const chosen = lines.nth(index);
+    const sessionId = page.url().split("/recap/")[1] ?? "";
+    const recap = (await (await page.request.get(`/api/sessions/${sessionId}`)).json()) as Recap;
+    const spokenAt = new Date(recap.transcript[index]?.startedAt ?? 0).getTime();
+    const since = (from: string | null | undefined) => Math.max(0, (spokenAt - new Date(from ?? 0).getTime()) / 1000);
     const stamp = (await chosen.locator("span.font-mono").innerText()).split(":").map(Number);
-    const seconds = stamp.reduce((total, part) => total * 60 + part, 0);
+    expect(Math.abs(stamp.reduce((total, part) => total * 60 + part, 0) - since(recap.session.startedAt))).toBeLessThan(2);
+    const position = since(recap.recordings[0]?.startedAt);
     await chosen.getByRole("button").click();
-    await expect.poll(async () => Math.abs((await playback(page)).time - seconds)).toBeLessThan(4);
+    await expect.poll(async () => Math.abs((await playback(page)).time - position)).toBeLessThan(4);
     await expect.poll(async () => (await playback(page)).paused).toBe(false);
     await expect(page.locator('[data-testid="transcript-line"][aria-current="true"]')).toHaveCount(1);
     await page.screenshot({ path: "test-results/recap-desktop.png", fullPage: true });

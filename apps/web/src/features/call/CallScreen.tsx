@@ -1,11 +1,16 @@
 import { RoomAudioRenderer, RoomContext, useAudioPlayback, useLocalParticipant, useRoomContext } from "@livekit/components-react";
 import { isHostRole, type JoinResponse } from "@lumio/shared";
-import { Button, Spinner } from "@lumio/ui";
-import { Volume2, WifiOff } from "lucide-react";
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { Button, cn, Spinner } from "@lumio/ui";
+import { Lock, Volume2, WifiOff } from "lucide-react";
+import { useEffect, useMemo, useRef } from "react";
 import { useActivities, useActivityNotices } from "@/features/activities/use-activities";
+import { useCatchUp } from "@/features/assistant/catch-up";
+import { useLateJoinOffer } from "@/features/assistant/use-late-join-offer";
 import { OutgoingCallBanner } from "@/features/calls/OutgoingCallBanner";
 import { Captions, useCaptionChannel } from "@/features/captions/Captions";
+import { useDoctorMonitor } from "@/features/doctor/use-doctor";
+import { useEncryptionErrors } from "@/features/encryption/use-encryption-errors";
+import { useSaveMoment } from "@/features/outcomes/use-moments";
 import { SharedDocumentContext, useSharedDocumentConnection } from "@/features/collab/use-shared-document";
 import { ConsentNotice } from "@/features/recording/ConsentNotice";
 import { useConsent } from "@/features/recording/consent-store";
@@ -14,20 +19,23 @@ import { BreakoutsDialog } from "@/features/side-rooms/BreakoutsDialog";
 import { BreakoutInvitation, HuddleInvitation, SideRoomBanner } from "@/features/side-rooms/SideRoomUi";
 import { useBreakoutFlow } from "@/features/side-rooms/use-breakouts";
 import { SideRoomContext, useSideRoom } from "@/features/side-rooms/use-side-room";
+import { useTalkTimeMeter } from "@/features/talk-time/use-talk-time";
 import { useBoardChannel } from "@/features/whiteboard/use-board-channel";
 import { Whiteboard } from "@/features/whiteboard/Whiteboard";
 import { announce } from "@/lib/announce";
 import { Toaster } from "@/lib/toast";
-import { useMediaQuery } from "@/lib/use-media-query";
 import { useAnnotationChannel } from "./annotations";
 import { CallContext, CallRoomsContext, useCallInfo, type CallInfo, type CallRooms } from "./call-context";
 import { useCallUi } from "./call-store";
 import { Dock } from "./Dock";
-import { SidePanel, useMeetingChatNotices } from "./SidePanel";
+import { Panels, useMeetingChatNotices } from "./SidePanel";
 import { Stage, TileStrip } from "./Stage";
+import { useCallCommands } from "./use-call-commands";
+import { useReactionReceiver } from "./use-reactions";
 import { TopBar } from "./TopBar";
 import { useDeviceGuard, useHostMuteNotice, useReconnecting } from "./use-call-health";
 import { useCallRoom, type CallEnd } from "./use-call-room";
+import { useDockPosition } from "./use-dock-position";
 import { useIdle } from "./use-idle";
 import { useLobby } from "./use-lobby";
 import { useLocalControls } from "./use-local-controls";
@@ -46,14 +54,16 @@ export function CallScreen({ join, choices, callId, onEnd }: Props) {
       title: join.meeting.title,
       conversationId: join.conversationId,
       callId,
+      encryptionKey: choices.encryptionKey,
     }),
-    [join.meeting.code, join.meeting.id, join.meeting.title, join.conversationId, callId],
+    [join.meeting.code, join.meeting.id, join.meeting.title, join.conversationId, callId, choices.encryptionKey],
   );
   const rooms = useMemo<CallRooms>(() => ({ main: room, voice: room }), [room]);
 
   useEffect(() => {
     useCallUi.getState().reset();
     useConsent.getState().reset();
+    useCatchUp.getState().reset();
   }, []);
 
   useEffect(() => {
@@ -72,7 +82,7 @@ export function CallScreen({ join, choices, callId, onEnd }: Props) {
         <CallContext.Provider value={info}>
           {status.phase === "connecting" ? (
             <div className="flex h-dvh flex-col gap-4 overflow-hidden pad-screen">
-              <TopBar title={info.title} code={info.code} connecting />
+              <TopBar title={info.title} connecting />
               <div role="status" className="grid flex-1 place-items-center rounded-tile bg-surface">
                 <span className="flex items-center gap-3 text-16 text-muted">
                   <Spinner /> Joining {info.title}…
@@ -91,7 +101,7 @@ export function CallScreen({ join, choices, callId, onEnd }: Props) {
 
 /** The connected call: every hook here can rely on a live room. */
 function InCall() {
-  const { title, code, callId } = useCallInfo();
+  const { title, code, callId, encryptionKey } = useCallInfo();
   const main = useRoomContext();
   const participants = useRoomParticipants();
   const hands = useHandQueueValue(participants);
@@ -101,12 +111,13 @@ function InCall() {
   const waiting = useLobby(isHost);
   const idle = useIdle(3500);
   const panel = useCallUi((state) => state.panel);
+  const dockPosition = useDockPosition();
   const board = useCallUi((state) => state.board);
   const breakoutsDialog = useCallUi((state) => state.breakoutsDialog);
   const setBreakoutsDialog = useCallUi((state) => state.setBreakoutsDialog);
   const reconnecting = useReconnecting();
 
-  const side = useSideRoom(main, code);
+  const side = useSideRoom(main, code, encryptionKey);
   const breakoutRoom = side.active?.ref.kind === "breakout" ? side.active : null;
   // What fills the stage and takes the camera, and where the microphone goes.
   const media = breakoutRoom?.room ?? main;
@@ -127,6 +138,10 @@ function InCall() {
   useDeviceGuard();
   useCaptionChannel();
   useBoardChannel();
+  useTalkTimeMeter(voice);
+  useDoctorMonitor(main);
+  useLateJoinOffer();
+  const encryptionFailed = useEncryptionErrors(main);
 
   const roomName = breakouts.breakouts?.rooms.find((room) => room.id === breakoutRoom?.ref.id)?.name ?? null;
 
@@ -135,9 +150,10 @@ function InCall() {
       <SideRoomContext.Provider value={side}>
         <CallRoomsContext.Provider value={rooms}>
           <SharedDocumentContext.Provider value={shared}>
-            <div className="flex h-dvh flex-col gap-4 overflow-hidden pad-screen pb-28">
-              <TopBar title={title} code={code} />
+            <div className={cn("flex h-dvh flex-col gap-4 overflow-hidden pad-screen", ROOM_FOR_DOCK[dockPosition])}>
+              <TopBar title={title} />
               {reconnecting ? <ReconnectingBanner /> : null}
+              {encryptionFailed ? <EncryptionBanner /> : null}
               {callId ? <OutgoingCallBanner callId={callId} /> : null}
               <SideRoomBanner roomName={roomName} />
               <div className="flex min-h-0 flex-1 gap-4">
@@ -154,11 +170,7 @@ function InCall() {
                   </RoomContext.Provider>
                   {breakoutRoom ? null : <Captions />}
                 </main>
-                {panel ? (
-                  <PanelFrame>
-                    <SidePanel tab={panel} waiting={waiting} isHost={isHost} />
-                  </PanelFrame>
-                ) : null}
+                <Panels waiting={waiting} isHost={isHost} />
               </div>
               <AudioUnlock />
               <ConsentNotice />
@@ -189,17 +201,23 @@ function AnnotationChannel() {
 /** The dock with the local controls (they need the hand queue) and their keyboard shortcuts. */
 function CallDock({ hidden }: { hidden: boolean }) {
   const controls = useLocalControls();
-  useCallShortcuts(controls);
+  const saveMoment = useSaveMoment();
+  useCallShortcuts(controls, saveMoment);
+  useCallCommands(controls);
+  useReactionReceiver();
   return <Dock hidden={hidden} controls={controls} />;
 }
 
-/** 340px side panel on wide screens; a full-height sheet over the stage on phones and tablets. */
-function PanelFrame({ children }: { children: ReactNode }) {
-  const wide = useMediaQuery("(min-width: 1024px)");
-  if (wide) {
-    return <div className="flex w-[340px] shrink-0 pb-0">{children}</div>;
-  }
-  return <div className="fixed inset-x-2 bottom-24 top-16 z-40 flex sm:left-auto sm:w-[380px]">{children}</div>;
+/** Space the floating dock needs on whichever edge it is. */
+const ROOM_FOR_DOCK = { bottom: "pb-28", top: "pt-24", left: "pl-28", right: "pr-28" } as const;
+
+function EncryptionBanner() {
+  return (
+    <div role="alert" className="flex items-center justify-center gap-3 rounded-card border border-danger bg-surface px-4 py-2.5 text-14">
+      <Lock aria-hidden className="size-4 shrink-0 text-danger" />
+      <span>Some audio or video cannot be decrypted. Someone may have joined with a different key: check the invite link.</span>
+    </div>
+  );
 }
 
 function ReconnectingBanner() {

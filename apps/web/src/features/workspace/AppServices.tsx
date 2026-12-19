@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { IncomingCalls } from "@/features/calls/IncomingCalls";
 import { ChatSync } from "@/features/chat/ChatSync";
 import { describeNotification, notificationsKey } from "@/features/notifications/NotificationsMenu";
+import { usePreferenceSync } from "@/features/preferences/use-preference-sync";
 import { applyPresenceEvent, usePresenceStore } from "@/features/presence/presence-store";
 import { authClient, isGuest } from "@/lib/auth-client";
 import { realtime, useRealtime } from "@/lib/realtime";
@@ -38,6 +39,7 @@ function useActivityReporter(): void {
 function AccountServices({ userId }: { userId: string }) {
   const queryClient = useQueryClient();
   useActivityReporter();
+  usePreferenceSync(userId);
   useRealtime(null, (event) => {
     if (event.type === "presence") {
       applyPresenceEvent(event.presence);

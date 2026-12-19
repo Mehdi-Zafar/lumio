@@ -287,3 +287,46 @@ Built at the user's request. The build stops here again: Phases 6–8 are not st
 - Dark-theme screenshots of the new screens were not reviewed. Firefox, Safari and real phones are untested.
 
 Decisions D42–D48 in `docs/decisions.md`.
+
+## Phase 6: Assistant, outcomes, catch-up, summary, encryption, command palette, preferences — done, with no all-green e2e run
+
+Built at the user's request. The build stops here: Phases 7–8 are not started.
+
+### Verified (run, passing)
+- `pnpm typecheck`, `pnpm lint`, `pnpm build`: clean. `pnpm test` passed twice in a row: ui 15, shared 16, web 43,
+  agent 4, api 55. Run it with `pnpm dev` stopped: a running API shares the database and Redis and can take lines
+  the test expects to see.
+- End to end (Playwright, 41 tests): the first full run had 31 passed, 2 skipped and 8 failed. Every one of the 8
+  then passed when run on its own, one at a time (assistant, calls x3, chat, encryption, stage, and recording on its
+  second try). The two phone tests passed in the full run. After the clock fixes below, chat, assistant and calls
+  were run again from a cold start: 6 of 9 passed, and the 3 that failed (the first test of each of those files:
+  assistant, a DM call, the DM chat) all passed on an immediate re-run against the warm servers.
+- No single run of all 41 tests has been green. Two full runs hung on the first test (the assistant spec, 37 minutes in
+  one, over an hour in the other) although the same spec passes in under four minutes alone. The cause is not known;
+  a cold start (model, first page compiles) on a laptop with little free memory is the guess, since the first test of
+  a file is the one that fails and the same tests pass when re-run warm. Later tests in the first hung run failed with it.
+
+### Fixes made during Phase 6 verification
+- Reactions were shown twice (the command palette mounted a second receiver).
+- The meeting page mixed two clocks (D58).
+- The chat caret jumped after picking a mention; a message sent before the live subscription never counted as unread.
+- A read marker and a session start were stamped by the database while messages and transcript lines were stamped by
+  the API, and the database runs 170 ms ahead. A first message soon after joining showed no unread or mention, and a
+  catch-up could miss the first lines. This was the intermittent direct-message failure noted in Phase 5 (D59).
+- Two assistant API tests gave a CPU-only model too little time (now 60 s waits, 90 s test limits).
+
+### Setup
+- `pnpm db:migrate` applies `0006`. `LLM_*` settings are in `.env.example`; the default is `qwen3.5:4b` on Ollama
+  (OpenAI-compatible, on `localhost:11434`). Features hide when it is not set.
+- Warm the model before an end-to-end run, and use `ollama serve` rather than the tray app.
+
+### Known gaps (honest)
+- Virtual backgrounds (spec section 4) were never built. Captions can be placed but not floated.
+- Only the OpenAI-compatible language model adapter exists; no hosted provider was tried.
+- Only instant meetings can be encrypted. The command palette has no per-person actions.
+- The connection doctor was tested with stubbed statistics.
+- The side panel tabs now wrap onto three rows with Catch me up.
+- Screenshots for the workspace, encryption and phone screens were not reviewed (the assistant ones were, and look
+  right). Dark theme, Firefox, Safari and real phones are untested.
+
+Decisions D49–D59 in `docs/decisions.md`.

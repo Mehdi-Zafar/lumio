@@ -2,6 +2,7 @@ import { FILE_MAX_BYTES, MAX_ATTACHMENTS, MESSAGE_MAX_LENGTH, topics, type Attac
 import { Avatar, Button, cn, Spinner, tileColorClass } from "@lumio/ui";
 import { Lock, Paperclip, SendHorizontal, X } from "lucide-react";
 import { useId, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
+import { flushSync } from "react-dom";
 import { ApiError } from "@/lib/api";
 import { realtime } from "@/lib/realtime";
 import { toast } from "@/lib/toast";
@@ -79,13 +80,14 @@ export function Composer({ conversationId, parentId, placeholder, me, members, c
     const caret = input.current?.selectionStart ?? text.length;
     const next = `${text.slice(0, mention.start)}@${member.name} ${text.slice(caret)}`;
     picked.current.set(member.name, member.id);
-    setText(next);
-    setMention(null);
-    const position = mention.start + member.name.length + 2;
-    requestAnimationFrame(() => {
-      input.current?.focus();
-      input.current?.setSelectionRange(position, position);
+    // The caret moves before this handler returns. Moved any later, it jumps back over what has been typed since.
+    flushSync(() => {
+      setText(next);
+      setMention(null);
     });
+    const position = mention.start + member.name.length + 2;
+    input.current?.focus();
+    input.current?.setSelectionRange(position, position);
   }
 
   function addFiles(files: File[]) {

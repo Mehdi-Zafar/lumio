@@ -5,6 +5,7 @@ import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CallEnded } from "@/features/call/CallEnded";
 import { CallScreen } from "@/features/call/CallScreen";
+import { knownKey } from "@/features/encryption/keys";
 import type { CallEnd } from "@/features/call/use-call-room";
 import { loadDevicePrefs } from "@/features/media/device-prefs";
 import { PreJoin, type JoinChoices } from "@/features/prejoin/PreJoin";
@@ -108,7 +109,8 @@ function MeetingPage() {
 
   // Calls (placing or answering one) skip the pre-join screen and use the saved device choices.
   const [autoJoinStarted, setAutoJoinStarted] = useState(false);
-  const canAutoJoin = search.autojoin === true && Boolean(session.data) && !askName && summary.isSuccess;
+  const canAutoJoin =
+    search.autojoin === true && Boolean(session.data) && !askName && summary.isSuccess && !summary.data.settings.encrypted;
   useEffect(() => {
     if (!canAutoJoin || autoJoinStarted) {
       return;
@@ -124,6 +126,8 @@ function MeetingPage() {
       speakerDeviceId: prefs.speakerDeviceId,
       blur: false,
       passcode: undefined,
+      // Ringing calls are never encrypted.
+      encryptionKey: null,
       audioTrack: undefined,
       videoTrack: undefined,
     });
@@ -213,6 +217,7 @@ function MeetingPage() {
   return (
     <PreJoin
       summary={summary.data}
+      initialKey={summary.data.settings.encrypted ? knownKey(code) : null}
       askName={askName}
       defaultName={defaultName}
       joining={join.isPending}

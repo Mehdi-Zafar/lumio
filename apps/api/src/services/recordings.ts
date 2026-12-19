@@ -2,11 +2,11 @@ import { randomUUID } from "node:crypto";
 import { meeting, recording, type Database } from "@lumio/db";
 import { AppError, type Recording } from "@lumio/shared";
 import { and, eq, inArray, lt } from "drizzle-orm";
-import { EgressStatus, EncodedFileOutput, EncodedFileType, EncodingOptionsPreset, S3Upload, type EgressInfo } from "livekit-server-sdk";
+import { EgressStatus, EncodedFileOutput, EncodedFileType, EncodingOptionsPreset, S3Upload, ServerError, type EgressInfo } from "livekit-server-sdk";
 import type { Config } from "../config";
 import type { SessionUser } from "../http";
 import type { LiveKit } from "../livekit";
-import type { MeetingRow } from "./meetings";
+import { settingsOf, type MeetingRow } from "./meetings";
 import type { RoomStates } from "./room-state";
 import type { Sessions } from "./sessions";
 import type { Storage } from "./storage";
@@ -70,6 +70,9 @@ export function createRecordings(deps: {
   }
 
   async function start(row: MeetingRow, viewer: SessionUser): Promise<Recording> {
+    if (settingsOf(row).encrypted) {
+      throw new AppError("forbidden", "This meeting is end-to-end encrypted, so it cannot be recorded.");
+    }
     const sid = await livekit.roomSid(row.id);
     const session = sid ? await sessions.ensure(row.id, sid) : null;
     if (!session || (await livekit.participants(row.id)).length === 0) {
@@ -168,6 +171,18 @@ export function createRecordings(deps: {
     }
   }
 
+  /** The recorder forgets its jobs when it restarts, and then says so with an error rather than an empty list. */
+  async function findJob(egressId: string) {
+    try {
+      return (await livekit.egress.listEgress({ egressId }))[0];
+    } catch (error) {
+      if (error instanceof ServerError && error.code === "not_found") {
+        return undefined;
+      }
+      throw error;
+    }
+  }
+
   /** Catches recordings whose webhooks were lost, so none stays "recording" for ever. */
   async function reconcile(): Promise<void> {
     const stale = await db
@@ -176,8 +191,7 @@ export function createRecordings(deps: {
       .where(and(inArray(recording.status, unfinished), lt(recording.createdAt, new Date(Date.now() - RECONCILE_AFTER_MS))))
       .limit(50);
     for (const current of stale) {
-      const jobs = current.egressId ? await livekit.egress.listEgress({ egressId: current.egressId }) : [];
-      const job = jobs[0];
+      const job = current.egressId ? await findJob(current.egressId) : undefined;
       if (job) {
         await handleEgress(job);
       } else if (Date.now() - current.createdAt.getTime() > ABANDON_AFTER_MS) {

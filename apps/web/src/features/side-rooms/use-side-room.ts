@@ -1,9 +1,10 @@
 import type { SideRoomJoin, SideRoomRef } from "@lumio/shared";
-import { ParticipantEvent, Room, RoomEvent } from "livekit-client";
+import { ParticipantEvent, RoomEvent, type Room } from "livekit-client";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { SOURCE, sourceAllowed } from "@/features/call/call-context";
 import { markSelfMute } from "@/features/call/use-call-health";
 import { roomOptions } from "@/features/call/use-call-room";
+import { createRoom } from "@/features/encryption/room";
 import { api, ApiError } from "@/lib/api";
 import { toast } from "@/lib/toast";
 
@@ -67,7 +68,7 @@ async function publish(room: Room, media: Partial<Media>): Promise<void> {
  * Moves this person's microphone (and, for breakout rooms, camera) into a second media room and back, while
  * they stay connected to the meeting. The server separately stops them sending that media to the meeting.
  */
-export function useSideRoom(main: Room, code: string): SideRoomControls {
+export function useSideRoom(main: Room, code: string, encryptionKey: string | null): SideRoomControls {
   const [active, setActive] = useState<SideRoomSession | null>(null);
   const [busy, setBusy] = useState(false);
   const current = useRef<(SideRoomSession & { onLost: () => void; entered: Media }) | null>(null);
@@ -137,7 +138,9 @@ export function useSideRoom(main: Room, code: string): SideRoomControls {
           await local.setCameraEnabled(false);
         }
         const { token, serverUrl } = await api<SideRoomJoin>(`/meetings/${code}/side-room`, { method: "POST", body: ref });
-        const room = new Room(roomOptions);
+        // A side room of an encrypted meeting is encrypted with the same key.
+        const { room, ready } = createRoom(roomOptions, encryptionKey);
+        await ready();
         await room.connect(serverUrl, token);
         const onLost = () => void leave();
         room.on(RoomEvent.Disconnected, onLost);
@@ -155,7 +158,7 @@ export function useSideRoom(main: Room, code: string): SideRoomControls {
         setBusy(false);
       }
     },
-    [main, code, detach, leave, returnToMain],
+    [main, code, encryptionKey, detach, leave, returnToMain],
   );
 
   // Leaving the meeting leaves the side room with it; the server tidies up on its own.

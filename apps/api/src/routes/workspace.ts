@@ -1,5 +1,6 @@
-import { userStatus } from "@lumio/db";
-import { AddContactInput, StartCallInput, UpdateStatusInput } from "@lumio/shared";
+import { userPreferences, userStatus } from "@lumio/db";
+import { eq } from "drizzle-orm";
+import { AddContactInput, Preferences, StartCallInput, UpdateStatusInput } from "@lumio/shared";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { parse, requireAccount, requireUser } from "../http";
@@ -20,6 +21,24 @@ export function workspaceRoutes(deps: {
   const { contacts, presence, calls, notifications } = deps;
   return async (app) => {
     const { db } = app.deps;
+
+    // ----- Preferences -------------------------------------------------------------------------------
+
+    app.get("/me/preferences", async (request) => {
+      const viewer = requireAccount(request);
+      const rows = await db.select({ data: userPreferences.data }).from(userPreferences).where(eq(userPreferences.userId, viewer.id)).limit(1);
+      return { preferences: rows[0] ? Preferences.parse(rows[0].data) : null };
+    });
+
+    app.put("/me/preferences", { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } }, async (request) => {
+      const viewer = requireAccount(request);
+      const data = parse(Preferences, request.body);
+      await db
+        .insert(userPreferences)
+        .values({ userId: viewer.id, data })
+        .onConflictDoUpdate({ target: userPreferences.userId, set: { data, updatedAt: new Date() } });
+      return { ok: true };
+    });
 
     // ----- Contacts and presence ---------------------------------------------------------------------
 

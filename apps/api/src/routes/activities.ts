@@ -21,7 +21,7 @@ type ItemParams = { Params: { code: string; id: string } };
 /** Polls, questions and the agenda of the meeting you are in. */
 export function activityRoutes(inCall: InCall): FastifyPluginAsync {
   return async (app) => {
-    const { activities, livekit } = app.deps;
+    const { activities, outcomes, sessions, livekit } = app.deps;
     const limited = { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } };
 
     /** The caller, checked to be in the meeting now, and the session their actions belong to. */
@@ -42,12 +42,29 @@ export function activityRoutes(inCall: InCall): FastifyPluginAsync {
 
     app.get<CodeParams>("/meetings/:code/activities", async (request): Promise<Activities> => {
       const { viewer, role, session } = await context(request);
-      const [polls, questions, agenda] = await Promise.all([
+      const [polls, questions, agenda, saved, suggestions, moments, joinedAt] = await Promise.all([
         activities.polls(session.id, viewer.id, isHostRole(role)),
         activities.questions(session.id, viewer.id),
         activities.agenda(session.id),
+        outcomes.list(session.id),
+        outcomes.suggestions(session.id),
+        outcomes.moments(session.id, viewer.id),
+        sessions.joinedAt(session.id, viewer.id),
       ]);
-      return { sessionId: session.id, serverTime: new Date().toISOString(), polls, questions, agenda };
+      const now = new Date();
+      return {
+        sessionId: session.id,
+        serverTime: now.toISOString(),
+        startedAt: session.startedAt.toISOString(),
+        // The webhook that records the join can be a moment behind the first request.
+        joinedAt: (joinedAt ?? now).toISOString(),
+        polls,
+        questions,
+        agenda,
+        outcomes: saved,
+        suggestions,
+        moments,
+      };
     });
 
     // ----- Polls --------------------------------------------------------------------------------------

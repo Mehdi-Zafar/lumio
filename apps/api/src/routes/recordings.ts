@@ -13,7 +13,7 @@ const CHAT_LEAD_MS = 60_000;
 
 /** Recording, transcription and the meeting page. Every file and page request is authorized here. */
 export const recordingRoutes: FastifyPluginAsync = async (app) => {
-  const { db, sessions, recordings, transcription, chat, livekit, activities, collab } = app.deps;
+  const { db, sessions, recordings, transcription, chat, livekit, activities, collab, outcomes, assistant } = app.deps;
 
   /** The meeting behind a code, if the signed-in viewer hosts or co-hosts it. */
   async function requireHosted(request: FastifyRequest<CodeParams>) {
@@ -59,7 +59,7 @@ export const recordingRoutes: FastifyPluginAsync = async (app) => {
     const chatTo = nextStart ? new Date(nextStart.getTime() - CHAT_LEAD_MS) : null;
     // While the meeting runs, poll results stay hidden from people who have not voted.
     const seesResults = isHost || session.endedAt !== null;
-    const [attendees, recorded, transcript, messages, all, agenda, polls, questions, hasDocument] = await Promise.all([
+    const [attendees, recorded, transcript, messages, all, agenda, polls, questions, hasDocument, saved, moments, summary] = await Promise.all([
       sessions.attendees(session.id),
       recordings.forSession(session.id),
       transcription.forSession(session.id),
@@ -69,6 +69,9 @@ export const recordingRoutes: FastifyPluginAsync = async (app) => {
       activities.polls(session.id, viewer.id, seesResults),
       activities.questions(session.id, viewer.id),
       collab.exists(session.id),
+      outcomes.list(session.id),
+      outcomes.moments(session.id, viewer.id),
+      assistant.summaryOf(session.id),
     ]);
     return {
       session: sessionRef(session),
@@ -81,6 +84,11 @@ export const recordingRoutes: FastifyPluginAsync = async (app) => {
       agenda,
       polls,
       questions,
+      assistant: session.assistant,
+      canSummarize: session.assistant && assistant.available && session.endedAt !== null,
+      summary,
+      outcomes: saved,
+      moments,
       hasDocument,
       otherSessions: all.filter((other) => other.id !== session.id),
     };
@@ -101,7 +109,19 @@ export const recordingRoutes: FastifyPluginAsync = async (app) => {
       throw new AppError("forbidden", "Only the host can delete a transcript.");
     }
     await transcription.removeForSession(session.id);
+    // A summary is made from the transcript, so it goes with it. Decisions people confirmed stay.
+    await assistant.removeSummary(session.id);
     return { ok: true };
+  });
+
+  app.post<IdParams>("/sessions/:id/summary", limited, async (request, reply) => {
+    const viewer = requireAccount(request);
+    const { session, isHost } = await sessions.require(request.params.id, viewer);
+    if (!isHost) {
+      throw new AppError("forbidden", "Only the host can have the summary written.");
+    }
+    await assistant.summarize(session.id);
+    return reply.code(202).send({ ok: true });
   });
 
   app.get<IdParams>("/recordings/:id/media", async (request, reply) => {
@@ -122,6 +142,11 @@ export const recordingRoutes: FastifyPluginAsync = async (app) => {
     if (!token || !(await livekit.isAgentToken(token, request.params.id))) {
       throw new AppError("unauthorized", "Not allowed.");
     }
-    return { stored: await transcription.ingest(request.params.id, parse(TranscriptUpload, request.body)) };
+    const upload = parse(TranscriptUpload, request.body);
+    const stored = await transcription.ingest(request.params.id, upload);
+    if (stored > 0) {
+      await assistant.linesArrived(request.params.id, upload.roomSid);
+    }
+    return { stored };
   });
 };

@@ -66,8 +66,29 @@ function onMessageCreated(queryClient: QueryClient, message: Message, me: string
   }
 }
 
+/** Subscriptions are confirmed one by one; the list is reloaded once after a batch of them. */
+const CATCH_UP_DELAY_MS = 250;
+let listReload: number | undefined;
+
+/**
+ * A message sent after a conversation was loaded but before its subscription took effect is never pushed, so
+ * look again once the server confirms the subscription.
+ */
+function onSubscribed(queryClient: QueryClient, topic: string): void {
+  const conversationId = /^conv:(.+)$/.exec(topic)?.[1];
+  if (!conversationId) {
+    return;
+  }
+  void queryClient.invalidateQueries({ queryKey: chatKeys.messages(conversationId) });
+  window.clearTimeout(listReload);
+  listReload = window.setTimeout(() => void queryClient.invalidateQueries({ queryKey: chatKeys.conversations }), CATCH_UP_DELAY_MS);
+}
+
 function handle(queryClient: QueryClient, event: ServerEvent, me: string): void {
   switch (event.type) {
+    case "subscribed":
+      onSubscribed(queryClient, event.topic);
+      return;
     case "message.created":
       onMessageCreated(queryClient, event.message, me);
       return;
@@ -118,7 +139,8 @@ export function ChatSync({ userId, followAll }: { userId: string; followAll: boo
     [queryClient],
   );
 
-  const ids = useMemo(() => (conversations.data ?? []).map((entry) => entry.id).join(","), [conversations.data]);
+  // Sorted, so that the list changing order does not drop and remake every subscription.
+  const ids = useMemo(() => (conversations.data ?? []).map((entry) => entry.id).sort().join(","), [conversations.data]);
   useEffect(() => {
     if (!ids) {
       return;

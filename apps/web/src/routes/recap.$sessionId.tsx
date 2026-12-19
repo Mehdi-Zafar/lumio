@@ -15,11 +15,17 @@ export const Route = createFileRoute("/recap/$sessionId")({
 
 /** The last transcript lines can arrive a little after a meeting ends. */
 const SETTLING_MS = 2 * 60_000;
+/** The summary is started a little after that, so a page waiting for one keeps looking for longer. */
+const SUMMARY_WAIT_MS = 5 * 60_000;
 
-function stillArriving({ session, recordings }: Recap): boolean {
+function stillArriving({ session, recordings, canSummarize, summary }: Recap): boolean {
+  if (session.endedAt === null || summary?.status === "writing") {
+    return true;
+  }
+  const since = Date.now() - new Date(session.endedAt).getTime();
   return (
-    session.endedAt === null ||
-    Date.now() - new Date(session.endedAt).getTime() < SETTLING_MS ||
+    since < SETTLING_MS ||
+    (canSummarize && !summary && since < SUMMARY_WAIT_MS) ||
     recordings.some((recording) => recording.status !== "ready" && recording.status !== "failed")
   );
 }

@@ -11,19 +11,25 @@ function isTyping(target: EventTarget | null): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
 }
 
+function isElsewhere(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && target.closest(".excalidraw, [role=dialog], [role=menu], [role=listbox]") !== null;
+}
+
 function isActivatable(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && (target.tagName === "BUTTON" || target.getAttribute("role") === "menuitem");
 }
 
 /**
- * Keyboard shortcuts: Ctrl/Cmd+D mic, Ctrl/Cmd+E camera, and push-to-talk (hold Space while muted)
- * when it is turned on.
+ * Keyboard shortcuts: Ctrl/Cmd+D mic, Ctrl/Cmd+E camera, M to save a moment, and push-to-talk (hold Space
+ * while muted) when it is turned on.
  */
-export function useCallShortcuts(controls: ReturnType<typeof useLocalControls>): void {
+export function useCallShortcuts(controls: ReturnType<typeof useLocalControls>, saveMoment: () => Promise<void>): void {
   const pushToTalk = useCallUi((state) => state.pushToTalk);
   const talking = useRef(false);
   const latest = useRef(controls);
   latest.current = controls;
+  const moment = useRef(saveMoment);
+  moment.current = saveMoment;
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -39,6 +45,12 @@ export function useCallShortcuts(controls: ReturnType<typeof useLocalControls>):
       if (modifier && event.key.toLowerCase() === "e") {
         event.preventDefault();
         void latest.current.toggleCamera();
+        return;
+      }
+      // The whiteboard and open dialogs or menus have their own use for single letters.
+      if (event.key.toLowerCase() === "m" && !modifier && !event.altKey && !event.repeat && !isElsewhere(event.target)) {
+        event.preventDefault();
+        void moment.current();
         return;
       }
       if (pushToTalk && event.code === "Space" && !event.repeat && !isActivatable(event.target)) {

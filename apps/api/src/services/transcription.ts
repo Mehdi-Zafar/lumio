@@ -28,10 +28,15 @@ export function createTranscription(deps: {
   const available = config.STT_PROVIDER !== "none";
 
   async function setEnabled(row: MeetingRow, enabled: boolean): Promise<void> {
+    if (enabled && settingsOf(row).encrypted) {
+      throw new AppError("forbidden", "This meeting is end-to-end encrypted, so it cannot be transcribed.");
+    }
     if (enabled && !available) {
       throw new AppError("unavailable", "Transcription is not set up on this server.");
     }
-    await saveSettings(db, row, { ...settingsOf(row), transcription: enabled });
+    // The assistant reads the transcript, so switching transcription off switches it off too.
+    const assistant = enabled && settingsOf(row).assistant;
+    await saveSettings(db, row, { ...settingsOf(row), transcription: enabled, assistant });
     if (enabled) {
       await redis.del(graceKey(row.id));
     } else {
@@ -43,7 +48,7 @@ export function createTranscription(deps: {
       try {
         await livekit.dispatchAgent(row.id, TRANSCRIBER_AGENT_NAME);
       } catch {
-        await saveSettings(db, row, { ...settingsOf(row), transcription: false });
+        await saveSettings(db, row, { ...settingsOf(row), transcription: false, assistant: false });
         await roomState.publish(row.id);
         throw new AppError("unavailable", "Transcription could not start. Please try again.");
       }

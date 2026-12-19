@@ -4,7 +4,7 @@ import { useCallRooms } from "@/features/call/call-context";
 import { api, ApiError } from "@/lib/api";
 import { toast } from "@/lib/toast";
 
-/** What the server tells everyone in the meeting: recording, transcription and open breakout rooms. */
+/** What the server tells everyone in the meeting: recording, transcription, the assistant and breakout rooms. */
 export function useRoomState(): RoomState {
   // Always the main room, even while this person is in a breakout room.
   const { metadata } = useRoomInfo({ room: useCallRooms().main });
@@ -31,4 +31,8 @@ export function stopRecording(code: string): Promise<boolean> {
 
 export function setTranscription(code: string, enabled: boolean): Promise<boolean> {
   return hostRequest(`/meetings/${code}/transcription`, "POST", { enabled }, "Transcription could not be changed.");
+}
+
+export function setAssistant(code: string, enabled: boolean): Promise<boolean> {
+  return hostRequest(`/meetings/${code}/assistant`, "POST", { enabled }, "The assistant could not be changed.");
 }

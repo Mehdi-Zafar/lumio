@@ -2,6 +2,7 @@ import type { TrackReferenceOrPlaceholder } from "@livekit/components-react";
 import { cn } from "@lumio/ui";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useRef, type ReactNode } from "react";
+import { usePreferences } from "@/features/preferences/store";
 import { useCallUi } from "./call-store";
 import { fitGrid } from "./grid-fit";
 import { ParticipantTile } from "./ParticipantTile";
@@ -10,6 +11,12 @@ import { useElementSize } from "./use-element-size";
 import { trackKey, useStage } from "./use-stage";
 
 const GAP = 16;
+const ASPECT = { wide: 16 / 9, classic: 4 / 3, square: 1 } as const;
+
+/** The tile shape this person chose, as width over height. */
+function useTileAspect(): number {
+  return ASPECT[usePreferences((state) => state.preferences.appearance.tile)];
+}
 
 export function Stage() {
   const stage = useStage();
@@ -54,10 +61,11 @@ function GridLayout({ tiles }: { tiles: TrackReferenceOrPlaceholder[] }) {
   const { ref, width, height } = useElementSize<HTMLDivElement>();
   const pageIndex = useCallUi((state) => state.page);
   const setPage = useCallUi((state) => state.setPage);
+  const aspect = useTileAspect();
   const narrow = width < 640;
   const pageSize = tilesPerPage(width, height - 48, narrow ? 150 : 220, GAP);
   const page = paginate(tiles, pageSize, pageIndex);
-  const fit = fitGrid(page.items.length, width, page.pages > 1 ? height - 48 : height, GAP);
+  const fit = fitGrid(page.items.length, width, page.pages > 1 ? height - 48 : height, GAP, aspect);
 
   return (
     <div ref={ref} className="flex size-full min-h-0 flex-col gap-3">
@@ -125,6 +133,7 @@ function Strip({
 }) {
   const pageIndex = useCallUi((state) => state.page);
   const setPage = useCallUi((state) => state.setPage);
+  const aspect = useTileAspect();
   const page = paginate(tiles, perPage, pageIndex);
   return (
     <div className={cn("flex shrink-0 gap-2", direction === "row" ? "flex-col" : "flex-col", className)}>
@@ -139,8 +148,9 @@ function Strip({
               trackRef={trackRef}
               compact
               avatarSize="md"
-              // 16:9 tiles sized by the strip, so one or two people do not stretch across the screen.
-              className={direction === "row" ? "aspect-video h-full max-w-[calc((100%-48px)/4)]" : "aspect-video w-full"}
+              // Tiles keep their shape, so one or two people do not stretch across the screen.
+              className={direction === "row" ? "h-full max-w-[calc((100%-48px)/4)]" : "w-full"}
+              style={{ aspectRatio: aspect }}
             />
           ))}
         </div>

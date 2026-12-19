@@ -426,6 +426,8 @@ export const meetingSession = pgTable(
     roomSid: text().notNull(),
     startedAt: createdAt(),
     endedAt: timestamp({ withTimezone: true }),
+    /** The AI assistant was on at some point during this run. */
+    assistant: boolean().notNull().default(false),
   },
   (table) => [uniqueIndex("session_room_sid_idx").on(table.roomSid), index("session_meeting_idx").on(table.meetingId, table.startedAt)],
 );
@@ -591,3 +593,67 @@ export const agendaItem = pgTable(
   },
   (table) => [index("agenda_session_idx").on(table.sessionId, table.position)],
 );
+
+// ---------------------------------------------------------------------------------------------
+// What a meeting leaves behind, and each account's preferences
+// ---------------------------------------------------------------------------------------------
+
+export const outcomeKind = pgEnum("outcome_kind", ["decision", "task"]);
+
+/** Decisions and tasks that a person wrote or confirmed. The assistant's proposals are never stored here. */
+export const outcome = pgTable(
+  "outcome",
+  {
+    id: text().primaryKey(),
+    sessionId: text()
+      .notNull()
+      .references(() => meetingSession.id, { onDelete: "cascade" }),
+    kind: outcomeKind().notNull(),
+    text: text().notNull(),
+    owner: text(),
+    suggested: boolean().notNull().default(false),
+    confirmedById: text().references(() => user.id, { onDelete: "set null" }),
+    confirmedByName: text().notNull(),
+    /** When in the meeting it came up. */
+    occurredAt: timestamp({ withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [index("outcome_session_idx").on(table.sessionId, table.occurredAt)],
+);
+
+/** A bookmark of the half minute before someone pressed the key. */
+export const moment = pgTable(
+  "moment",
+  {
+    id: text().primaryKey(),
+    sessionId: text()
+      .notNull()
+      .references(() => meetingSession.id, { onDelete: "cascade" }),
+    userId: text().references(() => user.id, { onDelete: "set null" }),
+    authorName: text().notNull(),
+    startedAt: timestamp({ withTimezone: true }).notNull(),
+    endedAt: timestamp({ withTimezone: true }).notNull(),
+  },
+  (table) => [index("moment_session_idx").on(table.sessionId, table.startedAt)],
+);
+
+export const summaryStatus = pgEnum("summary_status", ["writing", "ready", "failed"]);
+
+export const sessionSummary = pgTable("session_summary", {
+  sessionId: text()
+    .primaryKey()
+    .references(() => meetingSession.id, { onDelete: "cascade" }),
+  status: summaryStatus().notNull().default("writing"),
+  overview: text().notNull().default(""),
+  points: jsonb().$type<Array<{ at: string; text: string }>>().notNull().default(sql`'[]'::jsonb`),
+  updatedAt: updatedAt(),
+});
+
+export const userPreferences = pgTable("user_preferences", {
+  userId: text()
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  /** Validated with Preferences from @lumio/shared. */
+  data: jsonb().notNull(),
+  updatedAt: updatedAt(),
+});

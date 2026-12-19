@@ -249,3 +249,70 @@ a shared map and the higher version wins, so two people editing different shapes
 web pages and the drawing library's online shape collections are not offered, and other types of shape are
 ignored if received. Shapes may carry links, which the library sanitises. The library's fonts are served by the
 app itself.
+
+## Phase 6
+
+**D49. Only what a person wrote or confirmed is saved.** The assistant's proposals wait in Redis, for at most
+twelve hours, and reach Postgres only when someone presses Confirm, with whatever they changed. Dismissed and
+already kept wording is remembered so it is not proposed again. Two people acting on the same proposal: the first
+wins. Anyone in the meeting can confirm, add or dismiss; only the person who kept an item, or a host, can change
+or remove it.
+
+**D50. The assistant reads the transcript and meeting chat, so it needs transcription.** A host turns it on; that
+starts transcription, shows "AI assistant on" to everyone, and tells everyone what it reads, late joiners before
+and after they join. Turning transcription off turns it off, and it is off again at the next run. Breakout rooms
+and huddles are not read, because nothing transcribes them (D45). New transcript lines are what trigger a round of
+suggestions; chat written since the last round is read with them.
+
+**D51. Language models sit behind the OpenAI chat interface with JSON schema answers.** One small adapter covers
+Ollama and hosted providers that speak it, and `LLM_PROVIDER` empty hides every AI feature. Anthropic's native API
+has no adapter yet. The default for development is `qwen3.5:4b` on Ollama with reasoning off: it runs without a
+key or a GPU, and nothing leaves the machine. Transcripts go in pieces of `LLM_CONTEXT_CHARS`; a catch-up or
+summary reads at most the last twelve pieces and says when something was left out. Lines are numbered and the
+model answers with numbers, so times are never invented, and transcript text is flattened to one line each and
+described to the model as data, not instructions.
+
+**D52. A catch-up is private and not stored; a summary belongs to the meeting.** A catch-up is worked out when
+asked and returned only to that person. A summary is written about two minutes after a meeting that had the
+assistant on, or when the host asks, is shown on the meeting page, and is deleted with the transcript it came from.
+Decisions people confirmed stay.
+
+**D53. A moment is a pair of times, saved for the meeting.** The last 30 seconds, visible to everyone who was
+there. The meeting page finds the matching part of the recording and the transcript lines; without either, the
+moment is only a time.
+
+**D54. Encrypted meetings carry their key in the link, after `#`.** The key is made in the host's browser and the
+server is never sent it; it holds a SHA-256 value of it, so a wrong key is noticed before joining. LiveKit
+end-to-end encryption covers audio, video, screen share and browser-to-browser data channels (reactions and screen
+drawings), in the meeting and in its breakout rooms and huddles. Chat, files, notes, whiteboard, polls, questions,
+agenda, names and who attended are stored as usual, and the app says so. Recording, transcription and the
+assistant are refused by the API, not only hidden. Only meetings that start now can be encrypted: a scheduled one
+would need its key stored or mailed around. Anyone who has the link has the key, and there is no way to change it.
+
+**D55. Talk time is measured in your own browser and shown only to you.** Who is speaking is already known to
+every participant; each browser counts its own share and nothing is sent. The reminder needs at least three people,
+90 seconds of speech and 60% of it from you in the last five minutes, and comes at most every ten minutes.
+
+**D56. The connection doctor uses the browser's own statistics and offers only changes it can undo.** Every four
+seconds it reads packet loss, round trip, freezes and why the camera is being limited, and interrupts only when a
+problem lasts. "Limited by bandwidth" or "by CPU" is ignored for the first 30 seconds, because a healthy call
+reports it while starting. Fixes apply to this person only and are never applied automatically.
+
+**D57. Appearance is a set of choices, not free-form styling.** Accent (presets or a color that passes contrast),
+density, corners, tile shape, background, dock position and order, panel side, width and floating position,
+captions placement and saved arrangements. They are kept in the browser, applied before first paint, and copied to
+the account, where the account's copy wins when the app next loads. Touch screens never go below full-size controls, and
+phones keep the dock at the bottom and the panel as a sheet.
+
+**D58. The meeting page runs on one clock: time into the meeting.** Transcript lines used to show their position
+in the video when recorded and time into the meeting when not, so a recording started halfway made the times jump
+back to 0:00. Decisions, moments and summary points have only meeting time. Pressing any of them still seeks to the
+right place in the recording.
+
+**D59. A read marker is stamped by the same clock as the messages it is compared with.** Unread and mention counts
+compare `message.created_at` (set by the API process) with `conversation_member.last_read_at`, which defaulted to the
+database's `now()`. The database in Docker ran 170 ms ahead of the API, so a first message sent within that time of
+joining counted as already read: the unread badge and mention were missing. This was the intermittent direct-message
+failure seen since Phase 5. `addMembers` now sets `lastReadAt` from the API's clock. A session's `started_at` had the same flaw against
+transcript lines spoken just after it opened (a catch-up came back empty), and is now stamped by the API too. Anything
+new that compares two timestamps must take both from one side.

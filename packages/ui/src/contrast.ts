@@ -69,6 +69,25 @@ export function onAccentColor(accent: string, dark = "#1c1202", light = "#ffffff
   return contrastRatio(accent, dark) >= contrastRatio(accent, light) ? dark : light;
 }
 
+/** Accent choices offered in Customize. Null is the Lumio amber. */
+export const ACCENT_PRESETS: ReadonlyArray<{ name: string; value: string | null; swatch: string }> = [
+  { name: "Amber", value: null, swatch: "#ffb547" },
+  { name: "Coral", value: "#ff7a59", swatch: "#ff7a59" },
+  { name: "Lime", value: "#a8d95b", swatch: "#a8d95b" },
+  { name: "Teal", value: "#3dd6c6", swatch: "#3dd6c6" },
+  { name: "Sky", value: "#5ab0ff", swatch: "#5ab0ff" },
+  { name: "Violet", value: "#a78bfa", swatch: "#a78bfa" },
+];
+
+/**
+ * The text colors that go with a custom accent: ink on accent fills, and accent-colored text that stays
+ * readable on each theme's raised surface (the hardest one to read on).
+ */
+export function accentTheme(accent: string): { onAccent: string; accentTextDark: string; accentTextLight: string } {
+  const check = checkAccent(accent, { dark: "#222833", light: "#ebeef3" });
+  return { onAccent: check.onAccent, accentTextDark: check.accentText.dark, accentTextLight: check.accentText.light };
+}
+
 export type AccentCheck = {
   accentText: { dark: string; light: string };
   onAccent: string;

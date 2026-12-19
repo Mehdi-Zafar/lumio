@@ -2,6 +2,7 @@ import { useDataChannel, useRemoteParticipants } from "@livekit/components-react
 import { CaptionMessage, DATA_TOPICS } from "@lumio/shared";
 import { cn } from "@lumio/ui";
 import { useEffect, useState } from "react";
+import { usePreferences } from "@/features/preferences/store";
 import { useRoomState } from "@/features/recording/room-state";
 import { useCaptions, type CaptionSize } from "./caption-store";
 
@@ -32,17 +33,18 @@ export function useCaptionChannel(): void {
   });
 }
 
-/** Live captions over the bottom of the stage, while transcription is on and this person wants them. */
+/** Live captions over the bottom of the stage or in their own strip below it, as this person chose. */
 export function Captions() {
   const { transcription } = useRoomState();
   const visible = useCaptions((state) => state.visible);
+  const placement = usePreferences((state) => state.preferences.panel.captions);
   if (!transcription || !visible) {
     return null;
   }
-  return <CaptionBox />;
+  return <CaptionBox below={placement === "below"} />;
 }
 
-function CaptionBox() {
+function CaptionBox({ below }: { below: boolean }) {
   const lines = useCaptions((state) => state.lines);
   const size = useCaptions((state) => state.size);
   const listening = useRemoteParticipants().some((participant) => participant.isAgent);
@@ -61,7 +63,11 @@ function CaptionBox() {
 
   return (
     // Not announced by screen readers: a running commentary would talk over the people speaking.
-    <section aria-label="Captions" aria-live="off" className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center px-3">
+    <section
+      aria-label="Captions"
+      aria-live="off"
+      className={cn("flex justify-center px-3", below ? "min-h-16 shrink-0 items-end" : "pointer-events-none absolute inset-x-0 bottom-3 z-10")}
+    >
       {status || lines.length > 0 ? (
         <div className={cn("flex w-full max-w-3xl flex-col gap-1 rounded-card bg-chip px-4 py-2.5", sizes[size])}>
           {status ? <p className="text-muted">{status}</p> : null}

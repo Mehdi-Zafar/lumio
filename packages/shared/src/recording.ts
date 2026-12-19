@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Message } from "./chat";
 import { AgendaItem, Poll, Question } from "./activities";
+import { MeetingSummaryDoc, Moment, Outcome } from "./assistant";
 import { Breakouts } from "./side-rooms";
 
 /** The name the transcription agent registers with; the API dispatches it into rooms by this name. */
@@ -15,13 +16,15 @@ export const RoomState = z.object({
   /** The latest recording ended in failure; people in the call are told nothing was saved. */
   recordingFailed: z.boolean().default(false),
   transcription: z.boolean().default(false),
+  /** What is said and written is being read by the AI assistant. */
+  assistant: z.boolean().default(false),
   /** Set while breakout rooms are open. */
   breakouts: Breakouts.nullable().default(null),
 });
 export type RoomState = z.infer<typeof RoomState>;
 
 export function parseRoomState(raw: string | undefined): RoomState {
-  const none: RoomState = { recording: false, recordingFailed: false, transcription: false, breakouts: null };
+  const none: RoomState = { recording: false, recordingFailed: false, transcription: false, assistant: false, breakouts: null };
   if (!raw) {
     return none;
   }
@@ -101,6 +104,13 @@ export const Recap = z.object({
   agenda: z.array(AgendaItem),
   polls: z.array(Poll),
   questions: z.array(Question),
+  /** The AI assistant was on during this run. */
+  assistant: z.boolean(),
+  /** A summary can be written: the assistant was on and this server has a language model. */
+  canSummarize: z.boolean(),
+  summary: MeetingSummaryDoc.nullable(),
+  outcomes: z.array(Outcome),
+  moments: z.array(Moment),
   /** True when this run has shared notes or a whiteboard to load. */
   hasDocument: z.boolean(),
   /** Other runs of the same meeting that the viewer can open (recurring meetings). */

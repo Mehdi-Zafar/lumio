@@ -24,10 +24,10 @@ export const useReactionStore = create<ReactionState>((set) => ({
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-/** Receives reactions from others and returns a function to send one. Mount once per call. */
-export function useReactionChannel() {
+/** Shows reactions from others. Mount exactly once per call: a second listener would show each one twice. */
+export function useReactionReceiver(): void {
   const add = useReactionStore((state) => state.add);
-  const { send } = useDataChannel(DATA_TOPICS.reaction, (message) => {
+  useDataChannel(DATA_TOPICS.reaction, (message) => {
     const sender = message.from;
     if (!sender) {
       return;
@@ -43,6 +43,12 @@ export function useReactionChannel() {
       // Ignore malformed packets.
     }
   });
+}
+
+/** Returns a function that sends this person's reaction; the dock and the command palette both use it. */
+export function useSendReaction() {
+  const add = useReactionStore((state) => state.add);
+  const { send } = useDataChannel(DATA_TOPICS.reaction);
 
   return useCallback(
     async (emoji: Reaction["emoji"], self: { identity: string; name: string }) => {

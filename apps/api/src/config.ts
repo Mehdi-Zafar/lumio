@@ -63,6 +63,25 @@ const ConfigSchema = z.object({
     .default("none")
     .transform((value) => (value === "" ? "none" : value)),
 
+  /**
+   * The language model behind the AI assistant (suggestions, catch-up, summaries). "none" hides it. It also
+   * needs speech-to-text, since the assistant reads the transcript.
+   */
+  LLM_PROVIDER: z
+    .enum(["", "none", "openai-compatible"])
+    .default("none")
+    .transform((value) => (value === "" ? "none" : value)),
+  LLM_BASE_URL: z.string().default("http://localhost:11434/v1"),
+  LLM_API_KEY: z.string().default("local"),
+  LLM_MODEL: z.string().default("qwen3.5:4b"),
+  /** Sent as `reasoning_effort` when set. "none" keeps a thinking model from spending minutes before it answers. */
+  LLM_REASONING_EFFORT: z.string().default(""),
+  LLM_TIMEOUT_SECONDS: z.coerce.number().int().min(5).max(900).default(120),
+  /** How much of the record goes into one request; a model with a larger context can read more. */
+  LLM_CONTEXT_CHARS: z.coerce.number().int().min(1000).max(400_000).default(8000),
+  /** The least time between two rounds of suggestions in one meeting. */
+  LLM_SUGGEST_SECONDS: z.coerce.number().int().min(1).max(600).default(45),
+
   /** How long an incoming call rings before it counts as missed. */
   CALL_RING_SECONDS: z.coerce.number().int().min(5).max(120).default(30),
 });

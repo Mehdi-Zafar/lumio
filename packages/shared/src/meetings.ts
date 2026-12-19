@@ -57,6 +57,12 @@ export const MeetingSettings = z.object({
   allowChat: z.boolean().default(true),
   /** Live captions and a saved transcript. Off until a host turns it on, and again after each run. */
   transcription: z.boolean().default(false),
+  /** The AI assistant (suggestions, catch-up, summary). Needs transcription, and resets with it. */
+  assistant: z.boolean().default(false),
+  /** Audio, video and screens are encrypted end to end. Chosen when the meeting is created. */
+  encrypted: z.boolean().default(false),
+  /** A digest of the meeting's key, so a wrong key is noticed before joining. It does not reveal the key. */
+  encryptionCheck: z.string().max(64).nullable().default(null),
 });
 export type MeetingSettings = z.infer<typeof MeetingSettings>;
 
@@ -90,6 +96,8 @@ export const CreateMeetingInput = z.object({
   schedule: MeetingSchedule.optional(),
   waitingRoom: z.boolean().optional(),
   passcode: Passcode.optional(),
+  /** Present for an end-to-end encrypted meeting; only meetings that start now can be encrypted. */
+  encryptionCheck: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(),
 });
 export type CreateMeetingInput = z.infer<typeof CreateMeetingInput>;
 

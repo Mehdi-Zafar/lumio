@@ -2,8 +2,8 @@ import type { FastifyInstance, InjectOptions } from "fastify";
 import { loadConfig } from "./config";
 import { buildServer } from "./server";
 
-export async function testServer(): Promise<FastifyInstance> {
-  return buildServer(loadConfig({ ...process.env, LOG_LEVEL: "silent", NODE_ENV: "test" }));
+export async function testServer(env: Record<string, string> = {}): Promise<FastifyInstance> {
+  return buildServer(loadConfig({ ...process.env, LOG_LEVEL: "silent", NODE_ENV: "test", ...env }));
 }
 
 /** A tiny cookie jar around app.inject so tests act like a browser session. */

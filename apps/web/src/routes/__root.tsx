@@ -1,6 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { createRootRouteWithContext, Link, Outlet } from "@tanstack/react-router";
 import { Button } from "@lumio/ui";
+import { CommandPalette } from "@/features/commands/CommandPalette";
+import { CustomizeDialog } from "@/features/preferences/CustomizeDialog";
 import { AppServices } from "@/features/workspace/AppServices";
 
 export type RouterContext = { queryClient: QueryClient };
@@ -18,6 +20,8 @@ function RootLayout() {
     <>
       <Outlet />
       <AppServices />
+      <CommandPalette />
+      <CustomizeDialog />
       {/* Polite live region used by announce() for screen reader updates. */}
       <div id="lumio-announcer" aria-live="polite" aria-atomic="true" className="sr-only" />
     </>
