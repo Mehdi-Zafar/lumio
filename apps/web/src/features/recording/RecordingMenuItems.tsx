@@ -38,7 +38,7 @@ function CaptureItem({
 /** Recording, transcription, assistant and caption entries of the dock's More menu. */
 export function RecordingMenuItems({ itemClass }: { itemClass: string }) {
   const controls = useCaptureControls();
-  const { recording, transcription, assistant, canControl, encrypted } = controls;
+  const { recording, transcription, assistant, canControl, encrypted, transcriptionOffered, assistantOffered } = controls;
   const captions = useCaptions();
 
   return (
@@ -52,20 +52,24 @@ export function RecordingMenuItems({ itemClass }: { itemClass: string }) {
             reason={controls.recordingBlocked}
             onSelect={() => void controls.toggleRecording()}
           />
-          <CaptureItem
-            itemClass={itemClass}
-            icon={<FileText aria-hidden className="size-4" />}
-            label={transcription ? "Stop transcription" : "Start transcription"}
-            reason={controls.transcriptionBlocked}
-            onSelect={() => void controls.toggleTranscription()}
-          />
-          <CaptureItem
-            itemClass={itemClass}
-            icon={<Sparkles aria-hidden className="size-4" />}
-            label={assistant ? "Turn off AI assistant" : "Turn on AI assistant"}
-            reason={controls.assistantBlocked}
-            onSelect={() => void controls.toggleAssistant()}
-          />
+          {transcriptionOffered ? (
+            <CaptureItem
+              itemClass={itemClass}
+              icon={<FileText aria-hidden className="size-4" />}
+              label={transcription ? "Stop transcription" : "Start transcription"}
+              reason={controls.transcriptionBlocked}
+              onSelect={() => void controls.toggleTranscription()}
+            />
+          ) : null}
+          {assistantOffered ? (
+            <CaptureItem
+              itemClass={itemClass}
+              icon={<Sparkles aria-hidden className="size-4" />}
+              label={assistant ? "Turn off AI assistant" : "Turn on AI assistant"}
+              reason={controls.assistantBlocked}
+              onSelect={() => void controls.toggleAssistant()}
+            />
+          ) : null}
         </>
       ) : null}
       {transcription ? (
@@ -97,7 +101,7 @@ export function RecordingMenuItems({ itemClass }: { itemClass: string }) {
             </DropdownMenu.RadioGroup>
           ) : null}
         </>
-      ) : (
+      ) : transcriptionOffered ? (
         <DropdownMenu.Item className={itemClass} disabled>
           <Captions aria-hidden className="size-4" />
           <span className="flex flex-col">
@@ -105,7 +109,7 @@ export function RecordingMenuItems({ itemClass }: { itemClass: string }) {
             <span className="text-12 text-muted">{encrypted ? "Not available in encrypted meetings" : canControl ? "Start transcription to see them" : "A host can turn on transcription"}</span>
           </span>
         </DropdownMenu.Item>
-      )}
+      ) : null}
       <DropdownMenu.Separator className="my-1 h-px bg-line" />
     </>
   );

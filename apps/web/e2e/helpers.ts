@@ -131,3 +131,6 @@ export function composer(page: Page, label: string | RegExp = /^Message /) {
 export function messages(page: Page) {
   return page.getByRole("log", { name: "Messages" });
 }
+
+/** The servers' master switch for captions, transcripts and the assistant (playwright.config.ts loads .env). */
+export const aiEnabled = process.env.AI_ENABLED === "true" || process.env.AI_ENABLED === "1";

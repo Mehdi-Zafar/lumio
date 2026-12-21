@@ -10,11 +10,10 @@ import { useConsent } from "./consent-store";
 import { setAssistant, setTranscription, startRecording, stopRecording, useRoomState } from "./room-state";
 
 const ENCRYPTED = "Not available in encrypted meetings";
-const NOT_SET_UP = "Not set up on this server";
 
 /**
  * Recording, transcription and the assistant, for the More menu and the command palette: what is on, who may
- * change it, and why something cannot be turned on.
+ * change it, and why something cannot be turned on. What the server does not offer is left out altogether.
  */
 export function useCaptureControls() {
   const { code, encryptionKey } = useCallInfo();
@@ -29,7 +28,7 @@ export function useCaptureControls() {
   const canControl = isHostRole(role) && Boolean(session.data) && !isGuest(session.data);
 
   // Turning something off is always allowed, so a reason applies only while it is off.
-  const blocked = (on: boolean, available: boolean) => (on ? null : encrypted ? ENCRYPTED : available ? null : NOT_SET_UP);
+  const blocked = (on: boolean) => (!on && encrypted ? ENCRYPTED : null);
 
   async function toggleRecording() {
     if (state.recording) {
@@ -66,9 +65,12 @@ export function useCaptureControls() {
     ...state,
     encrypted,
     canControl,
-    recordingBlocked: blocked(state.recording, true),
-    transcriptionBlocked: blocked(state.transcription, config?.transcription === true),
-    assistantBlocked: blocked(state.assistant, config?.assistant === true),
+    // Something still on can always be seen and turned off.
+    transcriptionOffered: state.transcription || config?.transcription === true,
+    assistantOffered: state.assistant || config?.assistant === true,
+    recordingBlocked: blocked(state.recording),
+    transcriptionBlocked: blocked(state.transcription),
+    assistantBlocked: blocked(state.assistant),
     toggleRecording,
     toggleTranscription,
     toggleAssistant,

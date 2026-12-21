@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, Check, Trash2 } from "lucide-react";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { useCommandStore } from "@/features/commands/store";
+import { useAppConfig } from "@/lib/use-app-config";
 import { applyPreset, BUILT_IN_PRESETS, currentPreset } from "./presets";
 import { usePreferences } from "./store";
 
@@ -226,19 +227,21 @@ function Accent({ value, onChange }: { value: string | null; onChange: (accent: 
 }
 
 function DockOrder({ order, onChange }: { order: DockItem[]; onChange: (order: DockItem[]) => void }) {
+  const assistant = useAppConfig().data?.assistant === true;
   const all = completeDockOrder(order);
+  const listed = all.filter((item) => item !== "catchup" || assistant);
+  /** Swaps a button with its neighbour in the list; one that is not listed keeps its place. */
   function move(index: number, by: -1 | 1) {
-    const next = [...all];
-    const [item] = next.splice(index, 1);
-    if (item) {
-      next.splice(index + by, 0, item);
-      onChange(next);
+    const item = listed[index];
+    const other = listed[index + by];
+    if (item && other) {
+      onChange(all.map((entry) => (entry === item ? other : entry === other ? item : entry)));
     }
   }
   return (
     <Group title="Dock buttons" hint="More and Leave always come last. Buttons that do not apply to a meeting are left out.">
       <ol aria-label="Dock buttons in order" className="flex flex-col gap-1">
-        {all.map((item, index) => (
+        {listed.map((item, index) => (
           <li key={item} data-item={item} className="flex min-h-11 items-center gap-2 rounded-control bg-raised pl-3">
             <span className="flex-1 text-14">{DOCK_LABELS[item]}</span>
             <Button
@@ -256,7 +259,7 @@ function DockOrder({ order, onChange }: { order: DockItem[]; onChange: (order: D
               className="min-h-11"
               aria-label={`Move ${DOCK_LABELS[item]} later`}
               icon={<ArrowDown aria-hidden className="size-4" />}
-              disabled={index === all.length - 1}
+              disabled={index === listed.length - 1}
               onClick={() => move(index, 1)}
             />
           </li>

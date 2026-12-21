@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { composer, expectVideoFlowing, joinFromPreJoin, messages, moreMenu, newMediaPage, openPeople, signUp, tile } from "./helpers";
+import { aiEnabled, composer, expectVideoFlowing, joinFromPreJoin, messages, moreMenu, newMediaPage, openPeople, signUp, tile } from "./helpers";
 
 /** End-to-end encrypted meetings: the key travels in the link, and video only plays for people who have it. */
 
@@ -34,10 +34,14 @@ test("an encrypted meeting carries video and a huddle, and turns away a wrong ke
 
   // What needs the server to read the meeting is off, and says why.
   await page.getByRole("button", { name: "More", exact: true }).click();
-  for (const item of ["Start recording", "Start transcription", "Turn on AI assistant"]) {
+  for (const item of ["Start recording", ...(aiEnabled ? ["Start transcription", "Turn on AI assistant"] : [])]) {
     const entry = page.getByRole("menuitem", { name: new RegExp(item) });
     await expect(entry).toHaveAttribute("data-disabled");
     await expect(entry).toContainText("Not available in encrypted meetings");
+  }
+  // With AI switched off on the server, those entries are not there at all.
+  if (!aiEnabled) {
+    await expect(page.getByRole("menuitem", { name: /transcription|AI assistant|Captions|Catch me up/ })).toHaveCount(0);
   }
   await page.screenshot({ path: "test-results/phase6-encrypted-menu.png" });
   await page.keyboard.press("Escape");

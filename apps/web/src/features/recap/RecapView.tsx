@@ -1,5 +1,5 @@
 import type { Recap, Recording } from "@lumio/shared";
-import { Button, Chip, Dialog, TextField } from "@lumio/ui";
+import { Button, Chip, cn, Dialog, TextField } from "@lumio/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -8,6 +8,7 @@ import { Attachments } from "@/features/chat/MessageItem";
 import { api, ApiError } from "@/lib/api";
 import { formatDateTime, formatLength } from "@/lib/format";
 import { toast } from "@/lib/toast";
+import { useAppConfig } from "@/lib/use-app-config";
 import { RecapAgenda, RecapPolls, RecapQuestions } from "./RecapActivities";
 import { RecapDocument } from "./RecapDocument";
 import { meetingTimes, RecapDecisions, RecapMoments, RecapSummary } from "./RecapOutcomes";
@@ -29,6 +30,8 @@ export function RecapView({ recap, me }: { recap: Recap; me: string }) {
   const recordings = recap.recordings;
   const selected = recordings.find((r) => r.id === chosen) ?? recordings.find((r) => r.status === "ready") ?? recordings[0];
   const lines = useMemo(() => buildLines(recap.transcript, recap.recordings, recap.session.startedAt), [recap]);
+  // A saved transcript stays readable after transcription is switched off.
+  const showTranscript = useAppConfig().data?.transcription === true || recap.transcript.length > 0;
   const currentId = selected ? currentLineId(lines, selected.id, time) : null;
   const chat = recap.chat.filter(
     (message) => !message.deletedAt && matches(query, message.body, message.author.name, ...message.attachments.map((a) => a.name)),
@@ -87,7 +90,7 @@ export function RecapView({ recap, me }: { recap: Recap; me: string }) {
       <RecapMoments moments={recap.moments} lines={lines} query={query} times={times} onPlay={play} />
 
       {/* Recording, transcript, chat on a phone; on a wide screen the transcript sits beside the other two. */}
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:grid-rows-[auto_1fr]">
+      <div className={cn("grid items-start gap-6", showTranscript && "lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:grid-rows-[auto_1fr]")}>
         <div className="min-w-0 lg:col-start-1">
           <RecordingPlayer
             recordings={recordings}
@@ -100,15 +103,17 @@ export function RecapView({ recap, me }: { recap: Recap; me: string }) {
           />
         </div>
 
-        <div className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-          <TranscriptPanel
-            lines={lines}
-            query={query}
-            currentId={currentId}
-            onPlay={(line) => line.play && play(line.play)}
-            onDelete={recap.isHost ? () => setDoomed({ kind: "transcript" }) : null}
-          />
-        </div>
+        {showTranscript ? (
+          <div className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+            <TranscriptPanel
+              lines={lines}
+              query={query}
+              currentId={currentId}
+              onPlay={(line) => line.play && play(line.play)}
+              onDelete={recap.isHost ? () => setDoomed({ kind: "transcript" }) : null}
+            />
+          </div>
+        ) : null}
 
         <section aria-labelledby="chat-heading" className="flex min-w-0 flex-col gap-3 lg:col-start-1">
           <h2 id="chat-heading" className="text-18">

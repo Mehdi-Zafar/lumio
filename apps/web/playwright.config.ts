@@ -7,7 +7,8 @@ const envFile = fileURLToPath(new URL("../../.env", import.meta.url));
 if (existsSync(envFile)) {
   process.loadEnvFile(envFile);
 }
-const transcription = process.env.STT_PROVIDER === "openai-compatible";
+const aiEnabled = process.env.AI_ENABLED === "true" || process.env.AI_ENABLED === "1";
+const transcription = aiEnabled && process.env.STT_PROVIDER === "openai-compatible";
 
 const webPort = Number(process.env.E2E_WEB_PORT ?? 5173);
 const baseURL = process.env.E2E_BASE_URL ?? `http://localhost:${webPort}`;
@@ -20,6 +21,15 @@ const fakeMedia = {
   },
 };
 
+/**
+ * A cold start is slow on a laptop: Vite alone took 62 s once, so the servers get three minutes. Playwright
+ * has no limit on a click or a page load unless one is set, so a missing element (a recording that failed to
+ * start, say) hung a test until its own limit, up to 35 minutes. These fail it in seconds instead.
+ */
+const SERVER_START_MS = 180_000;
+const ACTION_MS = 30_000;
+const NAVIGATION_MS = 60_000;
+
 export default defineConfig({
   testDir: "./e2e",
   timeout: 60_000,
@@ -30,6 +40,8 @@ export default defineConfig({
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : [["list"]],
   use: {
     baseURL,
+    actionTimeout: ACTION_MS,
+    navigationTimeout: NAVIGATION_MS,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
@@ -48,17 +60,17 @@ export default defineConfig({
           command: "pnpm --filter @lumio/api dev",
           url: "http://localhost:3001/api/health",
           reuseExistingServer: true,
-          timeout: 60_000,
+          timeout: SERVER_START_MS,
         },
         {
           command: "pnpm --filter @lumio/web dev",
           url: baseURL,
           reuseExistingServer: true,
-          timeout: 60_000,
+          timeout: SERVER_START_MS,
         },
         // The transcription agent; its health check answers once the worker is up.
         ...(transcription
-          ? [{ command: "pnpm --filter @lumio/agent dev", url: "http://localhost:8081", reuseExistingServer: true, timeout: 60_000 }]
+          ? [{ command: "pnpm --filter @lumio/agent dev", url: "http://localhost:8081", reuseExistingServer: true, timeout: SERVER_START_MS }]
           : []),
       ],
 });

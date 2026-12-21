@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import type { Recap } from "@lumio/shared";
 import { expect, test, type Page } from "@playwright/test";
-import { composer, hostNewMeeting, joinFromPreJoin, messages, moreMenu, newAccount } from "./helpers";
+import { aiEnabled, composer, hostNewMeeting, joinFromPreJoin, messages, moreMenu, newAccount } from "./helpers";
 
 /** "Today we will review the product launch plan. … The marketing budget was approved on Tuesday." */
 const SPEECH = fileURLToPath(new URL("./fixtures/speech.wav", import.meta.url));
@@ -17,7 +17,7 @@ const playback = (page: Page) =>
 
 // Needs the whole stack: LiveKit, Egress, object storage, speech-to-text and the agent (see PROGRESS.md).
 test("a recorded and transcribed meeting plays back with its transcript", async ({ page, browser, playwright, baseURL }) => {
-  test.skip(process.env.STT_PROVIDER !== "openai-compatible", "speech-to-text is not configured");
+  test.skip(!aiEnabled || process.env.STT_PROVIDER !== "openai-compatible", "speech-to-text is not configured");
   test.setTimeout(300_000);
 
   const code = await hostNewMeeting(page, "Sara Ahmed");

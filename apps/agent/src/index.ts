@@ -6,7 +6,7 @@ import { loadConfig } from "./config";
 const config = loadConfig();
 
 if (config.STT_PROVIDER === "none") {
-  console.info("Transcription is off: set STT_PROVIDER in .env to run the transcription agent.");
+  console.info("Transcription is off: set AI_ENABLED=true and STT_PROVIDER in .env to run the transcription agent.");
 } else {
   // Sources run as TypeScript in development and as bundled JavaScript in production.
   const agentFile = import.meta.url.endsWith(".ts") ? "./agent.ts" : "./agent.js";

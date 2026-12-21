@@ -78,6 +78,7 @@ describe("assistant, outcomes and moments (needs docker compose services)", () =
     const address = model.address();
     const port = typeof address === "object" && address ? address.port : 0;
     app = await testServer({
+      AI_ENABLED: "true",
       STT_PROVIDER: "openai-compatible",
       LLM_PROVIDER: "openai-compatible",
       LLM_BASE_URL: `http://127.0.0.1:${port}/v1`,

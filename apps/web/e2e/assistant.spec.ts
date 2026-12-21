@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
-import { composer, hostNewMeeting, joinFromPreJoin, moreMenu, newAccount } from "./helpers";
+import { aiEnabled, composer, hostNewMeeting, joinFromPreJoin, moreMenu, newAccount } from "./helpers";
 
 /**
  * The assistant against the real speech-to-text service and language model. A small model on a CPU answers
@@ -21,7 +21,7 @@ test("the assistant suggests, catches people up and summarizes, and keeps only w
   playwright,
   baseURL,
 }) => {
-  test.skip(process.env.STT_PROVIDER !== "openai-compatible", "speech-to-text is not configured");
+  test.skip(!aiEnabled || process.env.STT_PROVIDER !== "openai-compatible", "speech-to-text is not configured");
   test.skip(process.env.LLM_PROVIDER !== "openai-compatible", "no language model is configured");
   test.setTimeout(35 * 60_000);
 

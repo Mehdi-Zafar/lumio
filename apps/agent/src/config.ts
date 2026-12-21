@@ -7,6 +7,9 @@ const ConfigSchema = z.object({
   /** Where the agent delivers finished transcript lines. */
   API_URL: z.string().default("http://localhost:3001"),
 
+  /** The master switch for everything AI; the API reads the same one. */
+  AI_ENABLED: z.enum(["true", "false", "1", "0"]).default("false"),
+
   STT_PROVIDER: z
     .enum(["", "none", "openai-compatible"])
     .default("none")
@@ -16,7 +19,9 @@ const ConfigSchema = z.object({
   STT_MODEL: z.string().default("Systran/faster-whisper-base"),
   /** Empty: detect the language of each sentence. */
   STT_LANGUAGE: z.string().default(""),
-});
+}).transform((config) =>
+  config.AI_ENABLED === "true" || config.AI_ENABLED === "1" ? config : { ...config, STT_PROVIDER: "none" as const },
+);
 
 export type Config = z.infer<typeof ConfigSchema>;
 

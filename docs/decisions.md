@@ -316,3 +316,18 @@ joining counted as already read: the unread badge and mention were missing. This
 failure seen since Phase 5. `addMembers` now sets `lastReadAt` from the API's clock. A session's `started_at` had the same flaw against
 transcript lines spoken just after it opened (a catch-up came back empty), and is now stamped by the API too. Anything
 new that compares two timestamps must take both from one side.
+
+**D60. End-to-end runs fail in seconds, not at the test limit, and give the servers three minutes.** Playwright has no
+limit on a click or a page load unless one is set, so a recording that failed to start left a test waiting for
+"Stop recording" until its own 35-minute limit, which looked like a hang. `playwright.config.ts` sets
+`actionTimeout` to 30 s and `navigationTimeout` to 60 s, and gives the API, web and agent 180 s to start (Vite took 62 s
+cold). Waits that really are long (the language model, a recording becoming ready) are `expect` assertions with their
+own timeouts, so they are not cut short. If an action ever needs longer, give that one call a timeout rather than
+raising the global one.
+
+**D61. One switch, `AI_ENABLED`, turns all AI on or off.** It is off unless set. The API and the agent read it when
+loading their settings and treat both providers as unset while it is off, so the `STT_*` and `LLM_*` settings can
+stay filled in. It covers captions and transcripts as well as the assistant, since both are AI and the assistant reads
+the transcript. Recording is not affected. What the server does not offer is now left out of the menus and the command
+palette instead of being shown greyed out. Transcripts and summaries saved earlier stay readable. It is a server
+setting, not a `VITE_` one: the web app asks `/api/config`, so changing it needs a restart, not a rebuild.

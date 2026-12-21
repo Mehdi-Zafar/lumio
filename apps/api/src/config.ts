@@ -55,6 +55,12 @@ const ConfigSchema = z.object({
   S3_EGRESS_ENDPOINT: z.string().optional(),
 
   /**
+   * The master switch for everything AI: captions, transcripts and the assistant. While it is off, the STT_* and
+   * LLM_* settings are ignored, so they can stay filled in.
+   */
+  AI_ENABLED: booleanish,
+
+  /**
    * Speech-to-text used by the transcription agent. "none" hides captions and transcripts; the agent reads
    * the matching STT_* settings.
    */
@@ -84,7 +90,10 @@ const ConfigSchema = z.object({
 
   /** How long an incoming call rings before it counts as missed. */
   CALL_RING_SECONDS: z.coerce.number().int().min(5).max(120).default(30),
-});
+}).transform((config) =>
+  // One place applies the switch, so the rest of the API only ever asks which provider is set.
+  config.AI_ENABLED ? config : { ...config, STT_PROVIDER: "none" as const, LLM_PROVIDER: "none" as const },
+);
 
 export type Config = z.infer<typeof ConfigSchema>;
 

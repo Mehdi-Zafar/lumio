@@ -35,6 +35,8 @@ jobs:
       - run: pnpm e2e --project=chromium --project=mobile
         env:
           AUTH_RATE_LIMIT_SCALE: "20"
+          # .env.example ships with AI off; on here so captions and transcripts are still tested.
+          AI_ENABLED: "true"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

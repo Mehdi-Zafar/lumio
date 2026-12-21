@@ -330,3 +330,29 @@ Built at the user's request. The build stops here: Phases 7–8 are not started.
   right). Dark theme, Firefox, Safari and real phones are untested.
 
 Decisions D49–D59 in `docs/decisions.md`.
+
+### Hosted-model trial and e2e hang diagnosis (2026-12-21) — unfinished
+- Tried Groq (`openai/gpt-oss-20b`, `LLM_REASONING_EFFORT=low`, OpenAI-compatible) in the local `.env`. The endpoint accepted
+  the JSON-schema request in ~0.6 s, and the live assistant spec produced suggestions about 30 s after the assistant was
+  turned on. Replaying the suggestion prompt directly gave the same two items three times. The API tests do not prove
+  this: they run against a stand-in model server. A hosted provider is not yet part of any green run.
+- The e2e "first test hangs" has a cause that is not the model: Egress (the recorder) failed to start its Chrome on
+  its first recording after a cold start ("page load error: websocket url timeout reached"), so the recording was
+  `failed` and the test waited forever for the "Stop recording" menu item. Playwright had no action timeout, so it
+  waited until the test's 35-minute limit. Vite alone took 62 s to start cold, over Playwright's 60 s server limit.
+- `apps/web/playwright.config.ts` now has `actionTimeout` 30 s, `navigationTimeout` 60 s and a 180 s server start
+  (D60). **Verified:** a missing element now fails at 30 s instead of waiting for the test limit (checked old config
+  against new on a throwaway spec). **Not verified:** the 180 s cold start, the full 41-test suite under the 30 s
+  action limit, and a green assistant spec with Groq. A re-run of the assistant spec was stopped before it finished.
+- Next: stop `pnpm dev`, let Playwright start the servers cold, then run the assistant spec and the full suite. Expect
+  to see whether any step legitimately needs more than 30 s per action. Warm Egress with one recording first.
+
+### One switch for AI (2026-12-21)
+- `AI_ENABLED` in `.env`, off unless set (D61). Off: captions, transcripts and the assistant are refused by the API,
+  the agent does not start, and their menu entries, commands, dock button and empty transcript panel are hidden.
+  Recording, chat and hand-written outcomes are unaffected. It is `false` in the local `.env`.
+- **Verified:** typecheck and lint; all unit tests; all 56 API tests (`meetings.test.ts` failed in the full run and
+  passed alone); with AI off, `workspace.spec` (5 passed, 1 phone test skipped) and `encryption.spec` (2 passed
+  against warm servers; its first test timed out loading the first page on a cold start).
+- **Not verified:** a browser run with `AI_ENABLED=true`, and the meeting page with AI off. `recording.spec` is
+  skipped while AI is off, so recording has no browser test in that mode yet.

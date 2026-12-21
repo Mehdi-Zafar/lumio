@@ -51,6 +51,8 @@ pnpm db:generate              # after editing packages/db/src/schema.ts
 - Notes and whiteboard go through the run's shared document on `/ws/collab`; polls, questions and the agenda go
   through REST, and only the server announces their changes (D46, D47).
 - Speech-to-text and LLMs sit behind provider-neutral settings (`STT_*`, `LLM_*`); features hide when unconfigured.
+  `AI_ENABLED` (default off) is the master switch: a new AI feature must disappear from the UI and refuse on the
+  server while it is off (D61).
 - Meeting content reaches a language model only through `services/llm.ts`, and only while the host has the
   assistant on. The model proposes; only what a person confirms or writes is saved (D49).
 - An encrypted meeting’s key lives after `#` in the link and is never sent to the server (D54). Anything new on the

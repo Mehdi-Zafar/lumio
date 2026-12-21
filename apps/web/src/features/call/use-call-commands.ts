@@ -62,10 +62,14 @@ export function useCallCommands(controls: ReturnType<typeof useLocalControls>): 
       }),
       call("hand", controls.handRaised ? "Lower hand" : "Raise hand", () => void controls.toggleHand()),
       call("moment", "Save moment (last 30 seconds)", () => void saveMoment(), { keywords: "bookmark" }),
-      call("catch-up", "Catch me up", () => ui.setPanel("catchup"), {
-        keywords: "summary missed assistant",
-        disabled: capture.assistant ? null : "The assistant is off in this meeting",
-      }),
+      ...(capture.assistantOffered
+        ? [
+            call("catch-up", "Catch me up", () => ui.setPanel("catchup"), {
+              keywords: "summary missed assistant",
+              disabled: capture.assistant ? null : "The assistant is off in this meeting",
+            }),
+          ]
+        : []),
       ...REACTION_EMOJI.map((emoji) =>
         call(`react-${emoji}`, `React ${emoji}`, () => {
           void sendReaction(emoji, { identity: localParticipant.identity, name: localParticipant.name || "You" });
@@ -97,14 +101,22 @@ export function useCallCommands(controls: ReturnType<typeof useLocalControls>): 
         call("record", capture.recording ? "Stop recording" : "Start recording", () => void capture.toggleRecording(), {
           disabled: capture.recordingBlocked,
         }),
-        call("transcribe", capture.transcription ? "Stop transcription" : "Start transcription", () => void capture.toggleTranscription(), {
-          disabled: capture.transcriptionBlocked,
-          keywords: "captions",
-        }),
-        call("assistant", capture.assistant ? "Turn off the AI assistant" : "Turn on the AI assistant", () => void capture.toggleAssistant(), {
-          disabled: capture.assistantBlocked,
-        }),
       );
+      if (capture.transcriptionOffered) {
+        commands.push(
+          call("transcribe", capture.transcription ? "Stop transcription" : "Start transcription", () => void capture.toggleTranscription(), {
+            disabled: capture.transcriptionBlocked,
+            keywords: "captions",
+          }),
+        );
+      }
+      if (capture.assistantOffered) {
+        commands.push(
+          call("assistant", capture.assistant ? "Turn off the AI assistant" : "Turn on the AI assistant", () => void capture.toggleAssistant(), {
+            disabled: capture.assistantBlocked,
+          }),
+        );
+      }
     }
     if (capture.transcription) {
       commands.push(call("captions", captions.visible ? "Hide captions" : "Show captions", () => captions.setVisible(!captions.visible)));
