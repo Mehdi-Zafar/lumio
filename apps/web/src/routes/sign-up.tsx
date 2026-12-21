@@ -5,6 +5,7 @@ import { z } from "zod";
 import { AuthLayout, FormError } from "@/components/AuthLayout";
 import { GoogleButton } from "@/components/GoogleButton";
 import { authClient } from "@/lib/auth-client";
+import { useAppConfig } from "@/lib/use-app-config";
 
 const Search = z.object({ redirect: z.string().startsWith("/").optional().catch(undefined) });
 
@@ -25,6 +26,8 @@ function SignUp() {
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [pending, setPending] = useState(false);
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const config = useAppConfig();
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -40,13 +43,28 @@ function SignUp() {
     setFieldErrors({});
     setPending(true);
     setError(null);
-    const result = await authClient.signUp.email(parsed.data);
+    const result = await authClient.signUp.email({ ...parsed.data, callbackURL: redirect ?? "/" });
     setPending(false);
     if (result.error) {
       setError(result.error.message ?? "We could not create your account.");
       return;
     }
+    // Where an address must be confirmed first, there is no session yet.
+    if (config.data?.emailVerification) {
+      setConfirm(parsed.data.email);
+      return;
+    }
     await navigate({ to: redirect ?? "/" });
+  }
+
+  if (confirm) {
+    return (
+      <AuthLayout title="Check your mail" subtitle={`We sent a link to ${confirm}. Open it to finish creating your account.`}>
+        <Link to="/sign-in" search={{ redirect }} className="text-14 font-medium text-accent-text hover:underline">
+          Back to sign in
+        </Link>
+      </AuthLayout>
+    );
   }
 
   return (

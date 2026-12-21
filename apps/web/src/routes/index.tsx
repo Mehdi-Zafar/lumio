@@ -14,6 +14,7 @@ import { PersonalRoom, RecentMeetings, ScheduleButton, UpcomingMeetings } from "
 import { Toaster } from "@/lib/toast";
 import { ApiError } from "@/lib/api";
 import { authClient, isGuest } from "@/lib/auth-client";
+import { signOut } from "@/lib/sign-out";
 
 export const Route = createFileRoute("/")({
   component: Home,
@@ -48,7 +49,7 @@ function Home() {
                 variant="ghost"
                 size="sm"
                 icon={<LogOut aria-hidden className="size-4" />}
-                onClick={() => void authClient.signOut().then(() => session.refetch())}
+                onClick={() => void signOut().then(() => session.refetch())}
               >
                 Sign out
               </Button>

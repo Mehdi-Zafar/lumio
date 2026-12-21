@@ -201,6 +201,8 @@ export const conversation = pgTable(
     createdBy: text().references(() => user.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     lastMessageAt: timestamp({ withTimezone: true }),
+    /** An archived channel stays readable, takes no new messages and is left out of the channel browser. */
+    archivedAt: timestamp({ withTimezone: true }),
   },
   (table) => [
     uniqueIndex("conversation_meeting_idx").on(table.meetingId),
@@ -657,3 +659,23 @@ export const userPreferences = pgTable("user_preferences", {
   data: jsonb().notNull(),
   updatedAt: updatedAt(),
 });
+
+// ---------------------------------------------------------------------------------------------
+// Web Push: browsers to reach when no Lumio tab is open
+// ---------------------------------------------------------------------------------------------
+
+export const pushSubscription = pgTable(
+  "push_subscription",
+  {
+    id: text().primaryKey(),
+    userId: text()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** The push service URL the browser handed out. One row per browser, whoever last signed in on it. */
+    endpoint: text().notNull(),
+    p256dh: text().notNull(),
+    auth: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [uniqueIndex("push_endpoint_idx").on(table.endpoint), index("push_user_idx").on(table.userId)],
+);

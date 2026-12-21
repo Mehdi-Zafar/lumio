@@ -109,6 +109,10 @@ export const ConversationSummary = z.object({
   canPost: z.boolean(),
   /** Why the viewer cannot post, when they cannot. */
   postBlockedReason: z.string().nullable(),
+  /** An archived channel stays readable and takes no new messages. */
+  archived: z.boolean(),
+  /** The viewer runs this channel: they can rename it, archive it and remove people. */
+  canManage: z.boolean(),
 });
 export type ConversationSummary = z.infer<typeof ConversationSummary>;
 
@@ -192,3 +196,10 @@ export function searchTerms(query: string): string[] {
   const words = query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   return [...new Set(words)].slice(0, 8);
 }
+
+export const UpdateChannelInput = z.object({
+  name: ChannelName.optional(),
+  topic: z.string().trim().max(250).optional(),
+  archived: z.boolean().optional(),
+});
+export type UpdateChannelInput = z.input<typeof UpdateChannelInput>;

@@ -6,6 +6,7 @@ import { AtSign, Bell, MessageSquare, PhoneMissed } from "lucide-react";
 import { Popover } from "radix-ui";
 import { useState } from "react";
 import { api } from "@/lib/api";
+import { usePushSetting } from "./push";
 
 export const notificationsKey = ["notifications"] as const;
 
@@ -42,6 +43,7 @@ export function NotificationsMenu() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const list = useNotifications();
+  const push = usePushSetting();
   const unread = list.data?.unread ?? 0;
   const markAll = useMutation({
     mutationFn: (ids?: string[]) => api("/notifications/read", { method: "POST", body: ids ? { ids } : {} }),
@@ -121,6 +123,24 @@ export function NotificationsMenu() {
               );
             })}
           </ul>
+          {push.available ? (
+            <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-3">
+              <span id="push-label" className="text-13 text-muted">
+                Notify me when Lumio is closed
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={push.on}
+                aria-labelledby="push-label"
+                disabled={push.busy}
+                onClick={() => void push.toggle()}
+                className={cn("min-h-9 min-w-14 rounded-control px-3 text-13 font-semibold", push.on ? "bg-accent text-on-accent" : "bg-raised hover:bg-raised-hover")}
+              >
+                {push.on ? "On" : "Off"}
+              </button>
+            </div>
+          ) : null}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

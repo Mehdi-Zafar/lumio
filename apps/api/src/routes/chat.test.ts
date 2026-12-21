@@ -305,3 +305,52 @@ describe("chat (needs docker compose services)", () => {
     expect((await bilal.client.request({ method: "GET", url: "/api/calls/incoming" })).json()).toEqual({ calls: [] });
   });
 });
+
+describe("running a channel (needs docker compose services)", () => {
+  let app: FastifyInstance;
+
+  beforeAll(async () => {
+    app = await testServer();
+  });
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it("lets only the person who runs it rename, archive and remove people", async () => {
+    const owner = new TestClient(app);
+    await owner.signUp("Channel Owner");
+    const member = new TestClient(app);
+    const memberEmail = await member.signUp("Channel Member");
+    const name = `run-${Date.now()}`;
+
+    const created = await owner.request({ method: "POST", url: "/api/channels", payload: { name } });
+    const { conversationId } = created.json<{ conversationId: string }>();
+    await owner.request({ method: "POST", url: `/api/channels/${conversationId}/members`, payload: { emails: [memberEmail] } });
+
+    const summary = async (client: TestClient) =>
+      (await client.request({ url: `/api/conversations/${conversationId}` })).json<{
+        conversation: { canManage: boolean; canPost: boolean; archived: boolean; title: string };
+        members: Array<{ id: string; name: string }>;
+      }>();
+    expect((await summary(owner)).conversation.canManage).toBe(true);
+    expect((await summary(member)).conversation.canManage).toBe(false);
+
+    const refused = await member.request({ method: "PATCH", url: `/api/channels/${conversationId}`, payload: { name: "mine-now" } });
+    expect(refused.statusCode).toBe(403);
+
+    const renamed = await owner.request({ method: "PATCH", url: `/api/channels/${conversationId}`, payload: { name: `${name}-new`, archived: true } });
+    expect(renamed.statusCode).toBe(200);
+    const after = await summary(member);
+    expect(after.conversation).toMatchObject({ title: `${name}-new`, archived: true, canPost: false });
+    const posted = await member.request({ method: "POST", url: `/api/conversations/${conversationId}/messages`, payload: { body: "hi" } });
+    expect(posted.statusCode).toBe(403);
+    const browse = (await member.request({ url: "/api/channels" })).json<{ channels: Array<{ id: string }> }>();
+    expect(browse.channels.map((channel) => channel.id)).not.toContain(conversationId);
+
+    await owner.request({ method: "PATCH", url: `/api/channels/${conversationId}`, payload: { archived: false } });
+    const target = (await summary(owner)).members.find((entry) => entry.name === "Channel Member");
+    const removed = await owner.request({ method: "DELETE", url: `/api/channels/${conversationId}/members/${target?.id}` });
+    expect(removed.statusCode).toBe(200);
+    expect((await member.request({ url: `/api/conversations/${conversationId}` })).statusCode).toBe(404);
+  });
+});

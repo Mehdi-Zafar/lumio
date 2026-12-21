@@ -31,6 +31,7 @@ import {
   type MessagePage,
   type SearchResult,
   type SendMessageInput,
+  type UpdateChannelInput,
 } from "@lumio/shared";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import type { z } from "zod";
@@ -93,12 +94,16 @@ type SummaryRow = {
   meeting_settings: unknown;
   meeting_host_id: string | null;
   is_cohost: boolean;
+  archived_at: Date | string | null;
+  can_manage: boolean;
   member_count: number;
   unread: number;
   mentions: number;
   peer_id: string | null;
   peer_name: string | null;
 };
+
+const ARCHIVED = "This channel is archived.";
 
 export function createChat(db: Database, hub: RealtimeHub, storage: Storage, notifications: Notifications) {
   // ----- Access ---------------------------------------------------------------------------------------
@@ -118,6 +123,9 @@ export function createChat(db: Database, hub: RealtimeHub, storage: Storage, not
   }
 
   async function postPermission(row: ConversationRow, viewer: SessionUser): Promise<{ canPost: boolean; reason: string | null }> {
+    if (row.archivedAt) {
+      return { canPost: false, reason: ARCHIVED };
+    }
     if (row.kind !== "meeting" || !row.meetingId) {
       return { canPost: true, reason: null };
     }
@@ -168,6 +176,12 @@ export function createChat(db: Database, hub: RealtimeHub, storage: Storage, not
     const filter = conversationId ? sql`and c.id = ${conversationId}` : sql``;
     const rows = await db.execute(sql`
       select c.id, c.kind, c.name, c.topic, c.is_private, c.created_at, c.last_message_at, c.meeting_id,
+        c.archived_at,
+        -- A channel is run by whoever made it, or by its longest-standing member once they have left.
+        (c.kind = 'channel' and ${viewer.id} = coalesce(
+          (select cm.user_id from conversation_member cm where cm.conversation_id = c.id and cm.user_id = c.created_by),
+          (select cm.user_id from conversation_member cm where cm.conversation_id = c.id order by cm.joined_at, cm.user_id limit 1)
+        )) as can_manage,
         mt.title as meeting_title, mt.code as meeting_code, mt.started_at as meeting_started_at,
         mt.ended_at as meeting_ended_at, mt.status as meeting_status, mt.settings as meeting_settings,
         mt.host_id as meeting_host_id,
@@ -199,6 +213,10 @@ export function createChat(db: Database, hub: RealtimeHub, storage: Storage, not
   function toSummary(row: SummaryRow, viewer: SessionUser): ConversationSummary {
     let canPost = true;
     let reason: string | null = null;
+    if (row.archived_at) {
+      canPost = false;
+      reason = ARCHIVED;
+    }
     if (row.kind === "meeting") {
       const allowChat = MeetingSettings.parse(row.meeting_settings ?? {}).allowChat;
       const host = row.meeting_host_id === viewer.id || row.is_cohost;
@@ -235,6 +253,8 @@ export function createChat(db: Database, hub: RealtimeHub, storage: Storage, not
       createdAt: iso(row.created_at) ?? new Date().toISOString(),
       canPost,
       postBlockedReason: reason,
+      archived: row.archived_at !== null,
+      canManage: row.can_manage,
     };
   }
 
@@ -409,7 +429,7 @@ export function createChat(db: Database, hub: RealtimeHub, storage: Storage, not
         (select count(*)::int from conversation_member cm where cm.conversation_id = c.id) as member_count,
         exists(select 1 from conversation_member me where me.conversation_id = c.id and me.user_id = ${viewer.id}) as joined
       from conversation c
-      where c.kind = 'channel' and (c.is_private = false or exists(
+      where c.kind = 'channel' and c.archived_at is null and (c.is_private = false or exists(
         select 1 from conversation_member me where me.conversation_id = c.id and me.user_id = ${viewer.id}))
       order by c.name
       limit 500
@@ -439,6 +459,9 @@ export function createChat(db: Database, hub: RealtimeHub, storage: Storage, not
       await requireMember(conversationId, viewer);
       return;
     }
+    if (row.archivedAt) {
+      throw new AppError("forbidden", ARCHIVED);
+    }
     const added = await addMembers(conversationId, [viewer.id]);
     await announceAdded(conversationId, added);
   }
@@ -453,9 +476,62 @@ export function createChat(db: Database, hub: RealtimeHub, storage: Storage, not
     await hub.publish(topics.user(viewer.id), { type: "conversation.removed", conversationId });
   }
 
-  async function addChannelMembers(viewer: SessionUser, conversationId: string, userIds: string[], emails: string[]): Promise<number> {
-    await requireChannel(conversationId);
+  /** The channel, for the person who runs it. Others are told so; outsiders learn nothing. */
+  async function requireManager(conversationId: string, viewer: SessionUser): Promise<ConversationRow> {
+    const row = await requireChannel(conversationId);
     await requireMember(conversationId, viewer);
+    const summary = await summaryOf(conversationId, viewer);
+    if (!summary.canManage) {
+      throw new AppError("forbidden", "Only the person who runs this channel can do that.");
+    }
+    return row;
+  }
+
+  async function updateChannel(viewer: SessionUser, conversationId: string, input: z.output<typeof UpdateChannelInput>): Promise<void> {
+    const row = await requireManager(conversationId, viewer);
+    const change: Partial<ConversationRow> = {};
+    if (input.name !== undefined) {
+      change.name = input.name;
+    }
+    if (input.topic !== undefined) {
+      change.topic = input.topic || null;
+    }
+    if (input.archived !== undefined) {
+      change.archivedAt = input.archived ? (row.archivedAt ?? new Date()) : null;
+    }
+    if (Object.keys(change).length === 0) {
+      return;
+    }
+    try {
+      await db.update(conversation).set(change).where(eq(conversation.id, conversationId));
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new AppError("conflict", `A channel called #${input.name} already exists.`);
+      }
+      throw error;
+    }
+    await hub.publish(topics.conversation(conversationId), { type: "conversation.updated", conversationId });
+  }
+
+  async function removeChannelMember(viewer: SessionUser, conversationId: string, userId: string): Promise<void> {
+    await requireManager(conversationId, viewer);
+    if (userId === viewer.id) {
+      throw new AppError("bad_request", "Use Leave to remove yourself.");
+    }
+    await db
+      .delete(conversationMember)
+      .where(and(eq(conversationMember.conversationId, conversationId), eq(conversationMember.userId, userId)));
+    await hub.revoke(userId, topics.conversation(conversationId));
+    await hub.publish(topics.user(userId), { type: "conversation.removed", conversationId });
+    await hub.publish(topics.conversation(conversationId), { type: "conversation.updated", conversationId });
+  }
+
+  async function addChannelMembers(viewer: SessionUser, conversationId: string, userIds: string[], emails: string[]): Promise<number> {
+    const channel = await requireChannel(conversationId);
+    await requireMember(conversationId, viewer);
+    if (channel.archivedAt) {
+      throw new AppError("forbidden", ARCHIVED);
+    }
     const ids = await resolveAccounts(userIds, emails);
     const added = await addMembers(conversationId, ids);
     await announceAdded(conversationId, added);
@@ -1016,6 +1092,8 @@ export function createChat(db: Database, hub: RealtimeHub, storage: Storage, not
     joinChannel,
     leaveChannel,
     addChannelMembers,
+    updateChannel,
+    removeChannelMember,
     listMessages,
     getMessage,
     send,

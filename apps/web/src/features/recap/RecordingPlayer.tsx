@@ -1,8 +1,9 @@
 import type { Recording } from "@lumio/shared";
 import { Button, cn, Spinner } from "@lumio/ui";
-import { Trash2 } from "lucide-react";
+import { Download, Trash2 } from "lucide-react";
 import { useEffect, useRef, type RefObject } from "react";
 import { formatDateTime, formatLength } from "@/lib/format";
+import { useAppConfig } from "@/lib/use-app-config";
 
 type Props = {
   recordings: Recording[];
@@ -16,6 +17,7 @@ type Props = {
 };
 
 export function RecordingPlayer({ recordings, selected, onSelect, videoRef, onTime, pendingSeek, onDelete }: Props) {
+  const keptDays = useAppConfig().data?.recordingRetentionDays ?? 0;
   return (
     <section aria-labelledby="recording-heading" className="flex flex-col gap-3">
       <h2 id="recording-heading" className="text-18">
@@ -62,12 +64,29 @@ export function RecordingPlayer({ recordings, selected, onSelect, videoRef, onTi
               {selected.durationMs !== null ? ` · ${formatLength(selected.durationMs)}` : ""}
               {selected.sizeBytes !== null ? ` · ${(selected.sizeBytes / 1_000_000).toFixed(1)} MB` : ""}
             </span>
-            {onDelete && (selected.status === "ready" || selected.status === "failed") ? (
-              <Button size="sm" variant="ghost" icon={<Trash2 aria-hidden className="size-4" />} onClick={() => onDelete(selected)}>
-                Delete recording
-              </Button>
-            ) : null}
+            <span className="flex flex-wrap items-center gap-2">
+              {selected.status === "ready" ? (
+                <a
+                  href={`/api/recordings/${selected.id}/media?download=1`}
+                  download
+                  className="inline-flex min-h-9 items-center gap-2 rounded-control px-3 font-medium text-text hover:bg-raised"
+                >
+                  <Download aria-hidden className="size-4" />
+                  Download
+                </a>
+              ) : null}
+              {onDelete && (selected.status === "ready" || selected.status === "failed") ? (
+                <Button size="sm" variant="ghost" icon={<Trash2 aria-hidden className="size-4" />} onClick={() => onDelete(selected)}>
+                  Delete recording
+                </Button>
+              ) : null}
+            </span>
           </div>
+          {keptDays > 0 ? (
+            <p className="text-13 text-muted">
+              Recordings are deleted {keptDays} {keptDays === 1 ? "day" : "days"} after the meeting.
+            </p>
+          ) : null}
         </>
       ) : null}
     </section>

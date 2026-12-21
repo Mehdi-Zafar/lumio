@@ -2,10 +2,11 @@ import { describePresence, type ConversationDetail, type ConversationSummary } f
 import { Button, cn } from "@lumio/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, MoreVertical, Phone, Users, Video } from "lucide-react";
+import { ArrowLeft, MoreVertical, Phone, Settings2, Users, Video } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useState } from "react";
 import { useStartCall } from "@/features/calls/start-call";
+import { ChannelSettingsDialog } from "@/features/channels/ChannelSettingsDialog";
 import { chatKeys } from "@/features/chat/chat-api";
 import { ConversationView, useConversationDetail } from "@/features/chat/ConversationView";
 import { AddPeopleDialog, ChannelIcon } from "@/features/chat/dialogs";
@@ -64,6 +65,8 @@ function Header({ conversationId, summary }: { conversationId: string; summary: 
   const peerPresence = usePresence(current?.peer?.id);
   const startCall = useStartCall();
   const [adding, setAdding] = useState(false);
+  const [settings, setSettings] = useState(false);
+  const me = authClient.useSession().data?.user.id;
   if (!current || !info) {
     return null;
   }
@@ -72,7 +75,9 @@ function Header({ conversationId, summary }: { conversationId: string; summary: 
   if (current.kind === "dm") {
     subtitle = describePresence(peerPresence) + (peerPresence?.statusText ? ` · ${peerPresence.statusText}` : "");
   } else if (current.kind === "channel") {
-    subtitle = [current.topic, `${current.memberCount} ${current.memberCount === 1 ? "member" : "members"}`].filter(Boolean).join(" · ");
+    subtitle = [current.archived ? "Archived" : null, current.topic, `${current.memberCount} ${current.memberCount === 1 ? "member" : "members"}`]
+      .filter(Boolean)
+      .join(" · ");
   } else if (current.meeting) {
     subtitle = `Meeting chat · ${meetingDate.format(new Date(current.meeting.startedAt ?? current.createdAt))}`;
   }
@@ -105,12 +110,20 @@ function Header({ conversationId, summary }: { conversationId: string; summary: 
           <span className="hidden sm:inline">Open meeting</span>
         </Link>
       ) : null}
-      {current.kind !== "meeting" ? <CallButton detail={info} loading={startCall.isPending} onCall={() => startCall.mutate(conversationId)} /> : null}
+      {current.kind !== "meeting" && !current.archived ? <CallButton detail={info} loading={startCall.isPending} onCall={() => startCall.mutate(conversationId)} /> : null}
       {current.kind === "channel" ? (
-        <ChannelMenu conversationId={conversationId} onAdd={() => setAdding(true)} />
+        <ChannelMenu
+          conversationId={conversationId}
+          onAdd={current.archived ? null : () => setAdding(true)}
+          onSettings={current.canManage ? () => setSettings(true) : null}
+        />
       ) : null}
       {current.kind === "channel" ? (
         <AddPeopleDialog open={adding} onOpenChange={setAdding} conversationId={conversationId} memberIds={info.members.map((member) => member.id)} />
+      ) : null}
+      {current.kind === "channel" && current.canManage && me ? (
+        // The sidebar's live summary is newer than the detail query.
+        <ChannelSettingsDialog open={settings} onOpenChange={setSettings} detail={{ ...info, conversation: current }} me={me} />
       ) : null}
     </header>
   );
@@ -149,7 +162,15 @@ function CallButton({ detail, loading, onCall }: { detail: ConversationDetail; l
 const itemClass =
   "flex min-h-11 cursor-default select-none items-center gap-3 rounded-[10px] px-3 text-14 outline-none data-[highlighted]:bg-raised";
 
-function ChannelMenu({ conversationId, onAdd }: { conversationId: string; onAdd: () => void }) {
+function ChannelMenu({
+  conversationId,
+  onAdd,
+  onSettings,
+}: {
+  conversationId: string;
+  onAdd: (() => void) | null;
+  onSettings: (() => void) | null;
+}) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   async function leave() {
@@ -168,10 +189,18 @@ function ChannelMenu({ conversationId, onAdd }: { conversationId: string; onAdd:
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content align="end" sideOffset={6} className="lumio-fade z-50 min-w-52 rounded-card border border-line bg-surface p-1.5 text-text shadow-float">
-          <DropdownMenu.Item className={itemClass} onSelect={onAdd}>
-            <Users aria-hidden className="size-4" />
-            Add people
-          </DropdownMenu.Item>
+          {onAdd ? (
+            <DropdownMenu.Item className={itemClass} onSelect={onAdd}>
+              <Users aria-hidden className="size-4" />
+              Add people
+            </DropdownMenu.Item>
+          ) : null}
+          {onSettings ? (
+            <DropdownMenu.Item className={itemClass} onSelect={onSettings}>
+              <Settings2 aria-hidden className="size-4" />
+              Channel settings
+            </DropdownMenu.Item>
+          ) : null}
           <DropdownMenu.Item className={cn(itemClass, "text-danger")} onSelect={() => void leave()}>
             Leave channel
           </DropdownMenu.Item>

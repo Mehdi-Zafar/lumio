@@ -90,6 +90,29 @@ const ConfigSchema = z.object({
 
   /** How long an incoming call rings before it counts as missed. */
   CALL_RING_SECONDS: z.coerce.number().int().min(5).max(120).default(30),
+
+  /**
+   * Outgoing mail, as a nodemailer connection URL, e.g. `smtps://user:password@smtp.example.com:465`. Password
+   * reset and email verification are offered only when it is set.
+   */
+  SMTP_URL: z.string().optional(),
+  EMAIL_FROM: z.string().default("Lumio <no-reply@localhost>"),
+  /** Require a verified email address before an account can sign in. Needs SMTP_URL. */
+  EMAIL_VERIFICATION: booleanish,
+
+  /**
+   * Web Push keys (`npx web-push generate-vapid-keys`). With them, calls, mentions and missed calls reach
+   * people whose Lumio tab is closed.
+   */
+  VAPID_PUBLIC_KEY: z.string().optional(),
+  VAPID_PRIVATE_KEY: z.string().optional(),
+  /** Who push services can contact about this server: a `mailto:` address or an https URL. */
+  VAPID_SUBJECT: z.string().default("mailto:admin@localhost"),
+  /** Extra push service hosts to accept, comma separated, beyond those of the major browsers. */
+  PUSH_EXTRA_HOSTS: z.string().default(""),
+
+  /** Delete finished recordings after this many days; 0 keeps them until someone deletes them. */
+  RECORDING_RETENTION_DAYS: z.coerce.number().int().min(0).max(3650).default(0),
 }).transform((config) =>
   // One place applies the switch, so the rest of the API only ever asks which provider is set.
   config.AI_ENABLED ? config : { ...config, STT_PROVIDER: "none" as const, LLM_PROVIDER: "none" as const },

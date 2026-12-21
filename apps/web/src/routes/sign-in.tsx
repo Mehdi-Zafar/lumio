@@ -5,6 +5,7 @@ import { z } from "zod";
 import { AuthLayout, FormError } from "@/components/AuthLayout";
 import { GoogleButton } from "@/components/GoogleButton";
 import { authClient } from "@/lib/auth-client";
+import { useAppConfig } from "@/lib/use-app-config";
 
 const Search = z.object({ redirect: z.string().startsWith("/").optional().catch(undefined) });
 
@@ -18,6 +19,7 @@ function SignIn() {
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const config = useAppConfig();
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -30,7 +32,11 @@ function SignIn() {
     });
     setPending(false);
     if (result.error) {
-      setError(result.error.message ?? "We could not sign you in. Check your email and password.");
+      setError(
+        result.error.code === "EMAIL_NOT_VERIFIED"
+          ? "Confirm your email address first. We have just sent you the link again."
+          : (result.error.message ?? "We could not sign you in. Check your email and password."),
+      );
       return;
     }
     await navigate({ to: redirect ?? "/" });
@@ -42,6 +48,11 @@ function SignIn() {
         <FormError message={error} />
         <TextField label="Email" name="email" type="email" autoComplete="email" required />
         <TextField label="Password" name="password" type="password" autoComplete="current-password" required />
+        {config.data?.passwordReset ? (
+          <Link to="/forgot-password" className="self-start text-14 font-medium text-accent-text hover:underline">
+            Forgot your password?
+          </Link>
+        ) : null}
         <Button type="submit" variant="accent" loading={pending}>
           Sign in
         </Button>

@@ -124,9 +124,9 @@ export const recordingRoutes: FastifyPluginAsync = async (app) => {
     return reply.code(202).send({ ok: true });
   });
 
-  app.get<IdParams>("/recordings/:id/media", async (request, reply) => {
+  app.get<IdParams & { Querystring: { download?: string } }>("/recordings/:id/media", async (request, reply) => {
     const viewer = requireAccount(request);
-    const url = await recordings.playbackUrl(request.params.id, viewer);
+    const url = await recordings.playbackUrl(request.params.id, viewer, request.query.download === "1");
     return reply.header("cache-control", "private, no-store").redirect(url, 302);
   });
 

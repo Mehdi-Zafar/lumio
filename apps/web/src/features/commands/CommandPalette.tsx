@@ -8,6 +8,7 @@ import { authClient, isGuest } from "@/lib/auth-client";
 import { useThemeStore } from "@/lib/theme-store";
 import { toast } from "@/lib/toast";
 import { searchCommands, useCommands, useCommandStore, type Command } from "./store";
+import { signOut } from "@/lib/sign-out";
 
 /** Actions available everywhere in the app. Screens add their own while they are mounted. */
 function useAppCommands(): void {
@@ -52,7 +53,7 @@ function useAppCommands(): void {
         { id: "chat", title: "Open chat", group: "Go to", keywords: "messages channels", run: () => void navigate({ to: "/chat" }) },
         { id: "contacts", title: "Open contacts", group: "Go to", keywords: "people call", run: () => void navigate({ to: "/chat/contacts" }) },
         { id: "search", title: "Search messages", group: "Go to", run: () => void navigate({ to: "/chat/search", search: { q: "" } }) },
-        { id: "sign-out", title: "Sign out", group: "Account", run: () => void authClient.signOut().then(() => session.refetch()) },
+        { id: "sign-out", title: "Sign out", group: "Account", run: () => void signOut().then(() => session.refetch()) },
       );
     } else {
       places.push({ id: "sign-in", title: "Sign in", group: "Account", run: () => void navigate({ to: "/sign-in" }) });

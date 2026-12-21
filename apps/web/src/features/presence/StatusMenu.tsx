@@ -7,10 +7,10 @@ import { DropdownMenu } from "radix-ui";
 import { useState } from "react";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { api, ApiError } from "@/lib/api";
-import { authClient } from "@/lib/auth-client";
 import { toast } from "@/lib/toast";
 import { presenceTone } from "./PresenceDot";
 import { usePresenceStore } from "./presence-store";
+import { signOut } from "@/lib/sign-out";
 
 const statuses: Array<{ value: UserStatusKind; label: string; hint: string }> = [
   { value: "auto", label: "Automatic", hint: "Online or away, depending on activity" },
@@ -99,7 +99,7 @@ export function StatusMenu({ userId, name }: { userId: string; name: string }) {
             </div>
             <DropdownMenu.Item
               className={itemClass}
-              onSelect={() => void authClient.signOut().then(() => navigate({ to: "/" }).then(() => window.location.reload()))}
+              onSelect={() => void signOut().then(() => navigate({ to: "/" }).then(() => window.location.reload()))}
             >
               Sign out
             </DropdownMenu.Item>

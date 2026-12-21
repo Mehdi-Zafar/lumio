@@ -26,6 +26,8 @@ import { createActivities, type ActivitiesService } from "./services/activities"
 import { createAssistant, type Assistant } from "./services/assistant";
 import { createCalls, type Calls } from "./services/calls";
 import { createCollab, type Collab } from "./services/collab";
+import { createMailer, type Mailer } from "./services/email";
+import { createPush, type Push } from "./services/push";
 import { createInCall } from "./services/in-call";
 import { createLlm } from "./services/llm";
 import { createOutcomes, type Outcomes } from "./services/outcomes";
@@ -68,6 +70,8 @@ export type AppDeps = {
   sideRooms: SideRooms;
   outcomes: Outcomes;
   assistant: Assistant;
+  mailer: Mailer;
+  push: Push;
 };
 
 declare module "fastify" {
@@ -95,17 +99,19 @@ export async function buildServer(config: Config): Promise<FastifyInstance> {
   const database = createDb(config.DATABASE_URL);
   const redis = new Redis(config.REDIS_URL, { maxRetriesPerRequest: 2 });
   redis.on("error", (error: Error) => app.log.warn({ err: error.message }, "redis error"));
-  const auth = createAuth(config, database.db, redis);
+  const mailer = createMailer(config, app.log);
+  const auth = createAuth(config, database.db, redis, mailer);
+  const push = createPush(database.db, config, app.log);
   const livekit = createLiveKit(config);
   const hub = new RealtimeHub(redis, redis.duplicate(), app.log);
   const lobby = createLobby(redis, hub);
   const moderation = createModeration(database.db, livekit, lobby);
   const storage = createStorage(config);
-  const notifications = createNotifications(database.db, hub);
+  const notifications = createNotifications(database.db, hub, push);
   const chat = createChat(database.db, hub, storage, notifications);
   const presence = createPresence(database.db, redis, hub);
   const contacts = createContacts(database.db, presence);
-  const calls = createCalls({ db: database.db, hub, chat, notifications, presence, ringSeconds: config.CALL_RING_SECONDS });
+  const calls = createCalls({ db: database.db, hub, chat, notifications, presence, ringSeconds: config.CALL_RING_SECONDS, push });
   const sessions = createSessions(database.db);
   const roomState = createRoomState(database.db, livekit, redis);
   const recordings = createRecordings({ db: database.db, config, livekit, storage, sessions, roomState, log: app.log });
@@ -169,6 +175,8 @@ export async function buildServer(config: Config): Promise<FastifyInstance> {
     sideRooms,
     outcomes,
     assistant,
+    mailer,
+    push,
   });
   app.decorateRequest("sessionUser", null);
 
@@ -188,6 +196,7 @@ export async function buildServer(config: Config): Promise<FastifyInstance> {
     }, 15_000),
     setInterval(() => {
       chat.cleanupOrphanFiles().catch((error: unknown) => app.log.warn({ err: error instanceof Error ? error.message : error }, "file cleanup failed"));
+      recordings.prune().catch((error: unknown) => app.log.warn({ err: error instanceof Error ? error.message : error }, "recording retention failed"));
     }, 60 * 60 * 1000),
   ];
   for (const job of jobs) {
@@ -199,6 +208,7 @@ export async function buildServer(config: Config): Promise<FastifyInstance> {
       clearInterval(job);
     }
     storage.close();
+    mailer.close();
     await collab.close();
     await hub.close();
     await database.close();
@@ -249,12 +259,16 @@ export async function buildServer(config: Config): Promise<FastifyInstance> {
   await app.register(sideRoomRoutes(inCall), { prefix: "/api" });
   await app.register(outcomeRoutes(inCall), { prefix: "/api" });
   await app.register(chatRoutes(chat), { prefix: "/api" });
-  await app.register(workspaceRoutes({ contacts, presence, calls, notifications }), { prefix: "/api" });
+  await app.register(workspaceRoutes({ contacts, presence, calls, notifications, push }), { prefix: "/api" });
 
   app.get("/api/config", async () => ({
     googleSignIn: googleEnabled(config),
     transcription: transcription.available,
     assistant: assistant.available,
+    passwordReset: mailer.enabled,
+    emailVerification: mailer.enabled && config.EMAIL_VERIFICATION,
+    pushPublicKey: push.publicKey,
+    recordingRetentionDays: config.RECORDING_RETENTION_DAYS,
   }));
 
   return app;

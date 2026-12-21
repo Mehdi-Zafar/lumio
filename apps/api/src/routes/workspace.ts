@@ -1,6 +1,6 @@
 import { userPreferences, userStatus } from "@lumio/db";
 import { eq } from "drizzle-orm";
-import { AddContactInput, Preferences, StartCallInput, UpdateStatusInput } from "@lumio/shared";
+import { AddContactInput, Preferences, PushSubscriptionInput, PushUnsubscribeInput, StartCallInput, UpdateStatusInput } from "@lumio/shared";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { parse, requireAccount, requireUser } from "../http";
@@ -8,6 +8,7 @@ import type { Calls } from "../services/calls";
 import type { Contacts } from "../services/contacts";
 import type { Notifications } from "../services/notifications";
 import type { PresenceService } from "../services/presence";
+import type { Push } from "../services/push";
 
 type IdParams = { Params: { id: string } };
 
@@ -17,8 +18,9 @@ export function workspaceRoutes(deps: {
   presence: PresenceService;
   calls: Calls;
   notifications: Notifications;
+  push: Push;
 }): FastifyPluginAsync {
-  const { contacts, presence, calls, notifications } = deps;
+  const { contacts, presence, calls, notifications, push } = deps;
   return async (app) => {
     const { db } = app.deps;
 
@@ -37,6 +39,20 @@ export function workspaceRoutes(deps: {
         .insert(userPreferences)
         .values({ userId: viewer.id, data })
         .onConflictDoUpdate({ target: userPreferences.userId, set: { data, updatedAt: new Date() } });
+      return { ok: true };
+    });
+
+    // ----- Web Push ----------------------------------------------------------------------------------
+
+    app.post("/me/push", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (request, reply) => {
+      const viewer = requireAccount(request);
+      await push.subscribe(viewer.id, parse(PushSubscriptionInput, request.body));
+      return reply.code(201).send({ ok: true });
+    });
+
+    app.delete("/me/push", async (request) => {
+      const viewer = requireAccount(request);
+      await push.unsubscribe(viewer.id, parse(PushUnsubscribeInput, request.body).endpoint);
       return { ok: true };
     });
 

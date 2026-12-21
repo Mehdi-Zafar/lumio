@@ -7,6 +7,7 @@ import {
   SearchQuery,
   SendMessageInput,
   StartDmInput,
+  UpdateChannelInput,
 } from "@lumio/shared";
 import type { Readable } from "node:stream";
 import type { FastifyPluginAsync } from "fastify";
@@ -162,6 +163,18 @@ export function chatRoutes(chat: Chat): FastifyPluginAsync {
     app.post<IdParams>("/channels/:id/leave", async (request) => {
       const viewer = requireAccount(request);
       await chat.leaveChannel(viewer, request.params.id);
+      return { ok: true };
+    });
+
+    app.patch<IdParams>("/channels/:id", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (request) => {
+      const viewer = requireAccount(request);
+      await chat.updateChannel(viewer, request.params.id, parse(UpdateChannelInput, request.body));
+      return { ok: true };
+    });
+
+    app.delete<{ Params: { id: string; userId: string } }>("/channels/:id/members/:userId", async (request) => {
+      const viewer = requireAccount(request);
+      await chat.removeChannelMember(viewer, request.params.id, request.params.userId);
       return { ok: true };
     });
 

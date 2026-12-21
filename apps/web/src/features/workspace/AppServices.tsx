@@ -1,9 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { IncomingCalls } from "@/features/calls/IncomingCalls";
 import { ChatSync } from "@/features/chat/ChatSync";
 import { describeNotification, notificationsKey } from "@/features/notifications/NotificationsMenu";
 import { usePreferenceSync } from "@/features/preferences/use-preference-sync";
+import { usePushSync } from "@/features/notifications/push";
 import { applyPresenceEvent, usePresenceStore } from "@/features/presence/presence-store";
 import { authClient, isGuest } from "@/lib/auth-client";
 import { realtime, useRealtime } from "@/lib/realtime";
@@ -36,10 +38,31 @@ function useActivityReporter(): void {
   }, []);
 }
 
+/** A click on a push notification arrives from the service worker. */
+function useOpenFromNotification(): void {
+  const router = useRouter();
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) {
+      return;
+    }
+    const onMessage = (event: MessageEvent<{ type?: string; url?: string }>) => {
+      const { type, url } = event.data ?? {};
+      // Never navigate away from a meeting; calls ring inside the app anyway.
+      if (type === "lumio:open" && url?.startsWith("/") && url !== "/" && !window.location.pathname.startsWith("/m/")) {
+        router.history.push(url);
+      }
+    };
+    navigator.serviceWorker.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", onMessage);
+  }, [router]);
+}
+
 function AccountServices({ userId }: { userId: string }) {
   const queryClient = useQueryClient();
   useActivityReporter();
   usePreferenceSync(userId);
+  usePushSync();
+  useOpenFromNotification();
   useRealtime(null, (event) => {
     if (event.type === "presence") {
       applyPresenceEvent(event.presence);

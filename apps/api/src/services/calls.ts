@@ -8,6 +8,7 @@ import type { Chat } from "./chat";
 import { createMeeting } from "./meetings";
 import type { Notifications } from "./notifications";
 import type { PresenceService } from "./presence";
+import type { Push } from "./push";
 
 /** Most people rung at once from a channel. */
 const MAX_INVITEES = 50;
@@ -29,8 +30,9 @@ export function createCalls(deps: {
   notifications: Notifications;
   presence: PresenceService;
   ringSeconds: number;
+  push: Push;
 }) {
-  const { db, hub, chat, notifications, presence, ringSeconds } = deps;
+  const { db, hub, chat, notifications, presence, ringSeconds, push } = deps;
 
   async function callRow(callId: string): Promise<CallRow | null> {
     const rows = await db.select().from(call).where(eq(call.id, callId)).limit(1);
@@ -127,6 +129,9 @@ export function createCalls(deps: {
     if (conv.kind === "meeting") {
       throw new AppError("bad_request", "Calls start from a direct message or a channel.");
     }
+    if (conv.archivedAt) {
+      throw new AppError("forbidden", "This channel is archived.");
+    }
     const existing = await db
       .select()
       .from(call)
@@ -172,6 +177,18 @@ export function createCalls(deps: {
       const incoming = await incomingFor(row, statusOf.get(invitee.id) === "busy", ringsUntil);
       await hub.publish(topics.user(invitee.id), { type: "call.ringing", call: incoming });
     }
+    void push.send(
+      ringing.map((invitee) => invitee.id),
+      {
+        title: `${viewer.name} is calling`,
+        body: conv.kind === "channel" ? `#${conv.name ?? "channel"}` : "Tap to answer in Lumio.",
+        url: "/",
+        tag: `call-${id}`,
+        requireInteraction: true,
+      },
+      // A ring that arrives after it has stopped is noise.
+      ringSeconds,
+    );
     const silenced = invitees.filter((invitee) => statusOf.get(invitee.id) === "dnd").map((invitee) => invitee.id);
     await notifyMissed(row, silenced);
     if (ringing.length === 0) {

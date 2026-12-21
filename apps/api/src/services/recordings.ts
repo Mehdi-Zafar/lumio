@@ -216,7 +216,7 @@ export function createRecordings(deps: {
   }
 
   /** A short-lived storage link, after checking that the viewer was in the meeting. */
-  async function playbackUrl(recordingId: string, viewer: SessionUser): Promise<string> {
+  async function playbackUrl(recordingId: string, viewer: SessionUser, download = false): Promise<string> {
     const row = await requireRecording(recordingId);
     await sessions.require(row.sessionId, viewer);
     if (row.status !== "ready") {
@@ -225,7 +225,7 @@ export function createRecordings(deps: {
     return storage.downloadUrl(row.storageKey, {
       fileName: `recording-${row.createdAt.toISOString().slice(0, 10)}.mp4`,
       contentType: "video/mp4",
-      inline: true,
+      inline: !download,
       expiresInSeconds: PLAYBACK_LINK_SECONDS,
     });
   }
@@ -243,7 +243,27 @@ export function createRecordings(deps: {
     await db.delete(recording).where(eq(recording.id, row.id));
   }
 
-  return { start, stop, handleEgress, reconcile, forSession, playbackUrl, remove };
+  /** Deletes finished recordings older than the retention period, when one is set. */
+  async function prune(): Promise<number> {
+    if (config.RECORDING_RETENTION_DAYS === 0) {
+      return 0;
+    }
+    const cutoff = new Date(Date.now() - config.RECORDING_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+    const rows = await db
+      .select({ id: recording.id, storageKey: recording.storageKey })
+      .from(recording)
+      .where(and(inArray(recording.status, ["ready", "failed"]), lt(recording.createdAt, cutoff)))
+      .limit(500);
+    if (rows.length === 0) {
+      return 0;
+    }
+    // Files first: a failure leaves the row, so the next round tries again.
+    await storage.remove(rows.map((row) => row.storageKey));
+    await db.delete(recording).where(inArray(recording.id, rows.map((row) => row.id)));
+    return rows.length;
+  }
+
+  return { start, stop, handleEgress, reconcile, forSession, playbackUrl, remove, prune };
 }
 
 export type Recordings = ReturnType<typeof createRecordings>;

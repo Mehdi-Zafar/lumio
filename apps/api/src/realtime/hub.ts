@@ -51,7 +51,7 @@ export class RealtimeHub {
   ) {
     this.subscriber.on("message", (channel: string, message: string) => {
       if (channel === CONTROL_CHANNEL) {
-        void this.onRevoke(message);
+        this.guard(this.onRevoke(message), "revoke");
         return;
       }
       if (!channel.startsWith(CHANNEL_PREFIX)) {
@@ -64,8 +64,16 @@ export class RealtimeHub {
         }
       }
     });
-    void this.subscriber.subscribe(CONTROL_CHANNEL);
+    // A Redis outage must not take the process down: commands fail, are logged, and ioredis resubscribes to
+    // everything once it reconnects.
+    this.subscriber.on("error", (error: Error) => this.log.warn({ err: error.message }, "redis subscriber error"));
+    this.guard(this.subscriber.subscribe(CONTROL_CHANNEL), "subscribe");
     this.heartbeat = setInterval(() => this.sweep(), 30_000);
+  }
+
+  /** Runs a background step, logging instead of crashing when it fails. */
+  private guard(step: Promise<unknown>, what: string): void {
+    step.catch((error: unknown) => this.log.warn({ err: error instanceof Error ? error.message : error }, `realtime ${what} failed`));
   }
 
   usePresence(hooks: PresenceHooks): void {
@@ -103,10 +111,10 @@ export class RealtimeHub {
       connection.alive = true;
     });
     socket.on("message", (raw: Buffer) => {
-      void this.onMessage(connection, raw);
+      this.guard(this.onMessage(connection, raw), "message");
     });
     socket.on("close", () => {
-      void this.detach(connection);
+      this.guard(this.detach(connection), "disconnect");
     });
     for (const raw of early) {
       await this.onMessage(connection, raw);
@@ -236,12 +244,16 @@ export class RealtimeHub {
     }
     connection.topics.add(topic);
     let set = this.local.get(topic);
+    const first = !set;
     if (!set) {
       set = new Set();
       this.local.set(topic, set);
-      await this.subscriber.subscribe(CHANNEL_PREFIX + topic);
     }
     set.add(connection);
+    if (first) {
+      // Kept even if this fails: the socket stays registered, and the subscription is retried on reconnect.
+      this.guard(this.subscriber.subscribe(CHANNEL_PREFIX + topic), "subscribe");
+    }
   }
 
   private async unsubscribe(connection: Connection, topic: string): Promise<void> {

@@ -9,3 +9,4 @@ export * from "./activities";
 export * from "./side-rooms";
 export * from "./assistant";
 export * from "./preferences";
+export * from "./push";

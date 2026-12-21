@@ -21,6 +21,12 @@ export type Platform = {
   requestNotificationPermission(): Promise<NotificationPermission | "unsupported">;
   /** Shows a system notification if allowed. `onClick` focuses the app and runs. */
   notify(options: { title: string; body: string; tag: string; onClick?: () => void; requireInteraction?: boolean }): void;
+  /** Whether messages can be pushed to this device while the app is closed. */
+  supportsPush(): boolean;
+  /** This device's push subscription, or null. */
+  pushSubscription(): Promise<PushSubscription | null>;
+  /** Subscribes with the server's public key; notification permission must already be granted. */
+  subscribePush(serverKey: Uint8Array<ArrayBuffer>): Promise<PushSubscription>;
   /** Unread count shown on the tab title (or the dock/taskbar badge on desktop). */
   setBadge(count: number): void;
 };
@@ -72,6 +78,21 @@ const webPlatform: Platform = {
     } catch {
       // Some mobile browsers only allow notifications from a service worker; skip them there.
     }
+  },
+  supportsPush() {
+    return "serviceWorker" in navigator && "PushManager" in window && typeof Notification !== "undefined";
+  },
+  async pushSubscription() {
+    if (!this.supportsPush()) {
+      return null;
+    }
+    const registration = await navigator.serviceWorker.getRegistration("/");
+    return (await registration?.pushManager.getSubscription()) ?? null;
+  },
+  async subscribePush(serverKey) {
+    await navigator.serviceWorker.register("/sw.js");
+    const registration = await navigator.serviceWorker.ready;
+    return registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: serverKey });
   },
   setBadge(count) {
     const base = document.title.replace(/^\(\d+\+?\) /, "");

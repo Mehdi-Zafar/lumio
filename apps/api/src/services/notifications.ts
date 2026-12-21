@@ -3,6 +3,7 @@ import { conversation, meeting, notification, type Database } from "@lumio/db";
 import { topics, type AppNotification, type NotificationKind, type NotificationList } from "@lumio/shared";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { RealtimeHub } from "../realtime/hub";
+import type { Push } from "./push";
 
 const PREVIEW_LENGTH = 140;
 
@@ -20,7 +21,16 @@ export function previewOf(body: string, names: Map<string, string>): string {
   return plain.length > PREVIEW_LENGTH ? `${plain.slice(0, PREVIEW_LENGTH - 1)}…` : plain;
 }
 
-export function createNotifications(db: Database, hub: RealtimeHub) {
+/** A push message is dropped if the browser is not reachable within a day. */
+const PUSH_TTL_SECONDS = 24 * 60 * 60;
+
+const headlines: Record<NotificationKind, (actor: string, context: string) => string> = {
+  mention: (actor, context) => `${actor} mentioned you in ${context}`,
+  reply: (actor, context) => `${actor} replied to your message in ${context}`,
+  missed_call: (actor) => `Missed call from ${actor}`,
+};
+
+export function createNotifications(db: Database, hub: RealtimeHub, push: Push) {
   async function contextTitles(conversationIds: string[]): Promise<Map<string, string>> {
     if (conversationIds.length === 0) {
       return new Map();
@@ -87,6 +97,18 @@ export function createNotifications(db: Database, hub: RealtimeHub) {
       rows.map((row) =>
         hub.publish(topics.user(row.userId), { type: "notification.created", notification: toNotification(row, titles) }),
       ),
+    );
+    const thread = input.threadId ? `?thread=${input.threadId}` : input.messageId && input.kind !== "missed_call" ? `?m=${input.messageId}` : "";
+    // Not awaited: a slow push service must not slow down the message that caused this.
+    void push.send(
+      recipients,
+      {
+        title: headlines[input.kind](input.actor.name, titles.get(input.conversationId) ?? ""),
+        body: input.preview,
+        url: `/chat/${input.conversationId}${thread}`,
+        tag: `${input.kind}-${input.conversationId}`,
+      },
+      PUSH_TTL_SECONDS,
     );
   }
 
