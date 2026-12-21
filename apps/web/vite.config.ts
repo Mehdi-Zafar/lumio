@@ -20,39 +20,45 @@ function themeBoot(): Plugin {
   };
 }
 
-const EXCALIDRAW_FONTS = fileURLToPath(new URL("./node_modules/@excalidraw/excalidraw/dist/prod/fonts", import.meta.url));
-
 /**
- * Serves the whiteboard's fonts from this app, in development and in the build, so that drawing text never
- * fetches anything from a third party.
+ * Serves a folder from a dependency as part of this app, in development and in the build, so that nothing is
+ * fetched from a third party: the whiteboard's fonts and the background-effect runtime.
  */
-function excalidrawFonts(): Plugin {
+function vendored(prefix: string, folder: string, contentType: (file: string) => string): Plugin {
+  const root = fileURLToPath(new URL(folder, import.meta.url));
   const files = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
       entry.isDirectory() ? files(join(dir, entry.name)) : [join(dir, entry.name)],
     );
   return {
-    name: "lumio-excalidraw-fonts",
+    name: `lumio-vendored-${prefix}`,
     configureServer(server) {
-      server.middlewares.use("/excalidraw/fonts", (request, response, next) => {
+      server.middlewares.use(`/${prefix}`, (request, response, next) => {
         const path = decodeURIComponent((request.url ?? "/").split("?")[0] ?? "/");
-        const file = resolve(EXCALIDRAW_FONTS, `.${path}`);
-        if (!file.startsWith(EXCALIDRAW_FONTS + sep) || !existsSync(file) || !statSync(file).isFile()) {
+        const file = resolve(root, `.${path}`);
+        if (!file.startsWith(root + sep) || !existsSync(file) || !statSync(file).isFile()) {
           next();
           return;
         }
-        response.setHeader("Content-Type", "font/woff2");
+        response.setHeader("Content-Type", contentType(file));
         response.end(readFileSync(file));
       });
     },
     generateBundle() {
-      for (const file of files(EXCALIDRAW_FONTS)) {
-        const name = relative(EXCALIDRAW_FONTS, file).split(sep).join("/");
-        this.emitFile({ type: "asset", fileName: `excalidraw/fonts/${name}`, source: readFileSync(file) });
+      for (const file of files(root)) {
+        const name = relative(root, file).split(sep).join("/");
+        this.emitFile({ type: "asset", fileName: `${prefix}/${name}`, source: readFileSync(file) });
       }
     },
   };
 }
+
+const excalidrawFonts = () => vendored("excalidraw/fonts", "./node_modules/@excalidraw/excalidraw/dist/prod/fonts", () => "font/woff2");
+
+const visionRuntime = () =>
+  vendored("vision/wasm", "./node_modules/@mediapipe/tasks-vision/wasm", (file) =>
+    file.endsWith(".wasm") ? "application/wasm" : "text/javascript",
+  );
 
 export default defineConfig({
   // Relative base so the same build loads from file:// inside the Electron app.
@@ -63,6 +69,7 @@ export default defineConfig({
     tailwindcss(),
     themeBoot(),
     excalidrawFonts(),
+    visionRuntime(),
   ],
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },

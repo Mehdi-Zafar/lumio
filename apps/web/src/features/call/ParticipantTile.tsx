@@ -1,4 +1,6 @@
 import { isTrackReference, useIsMuted, useIsSpeaking, useParticipantInfo, VideoTrack, type TrackReferenceOrPlaceholder } from "@livekit/components-react";
+import { LocalVideoTrack } from "livekit-client";
+import { facesAway } from "@/features/media/camera-flip";
 import { parseParticipantMetadata } from "@lumio/shared";
 import { Avatar, Chip, cn, tileColorClass } from "@lumio/ui";
 import { Track } from "livekit-client";
@@ -68,7 +70,8 @@ export function ParticipantTile({ trackRef, className, style, avatarSize = "lg",
         <VideoTrack
           trackRef={trackRef}
           className={cn("absolute inset-0 size-full", isScreen ? "object-contain" : "object-cover")}
-          style={isLocal && !isScreen ? { transform: "scaleX(-1)" } : undefined}
+          // Your own picture is mirrored, as in a mirror, unless it is the camera facing away from you.
+          style={isLocal && !isScreen && !rearCamera(trackRef) ? { transform: "scaleX(-1)" } : undefined}
         />
       ) : isScreen ? (
         <MonitorUp aria-hidden className="size-10 text-muted" />
@@ -121,4 +124,9 @@ export function ParticipantTile({ trackRef, className, style, avatarSize = "lg",
       ) : null}
     </figure>
   );
+}
+
+function rearCamera(trackRef: TrackReferenceOrPlaceholder): boolean {
+  const track = isTrackReference(trackRef) ? trackRef.publication.track : undefined;
+  return track instanceof LocalVideoTrack && facesAway(track);
 }

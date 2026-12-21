@@ -1,12 +1,15 @@
 import { describePresent, describeRecurrence, DisplayName, nextOccurrence, type MeetingSummary } from "@lumio/shared";
 import { Avatar, Button, Chip, cn, SelectField, Spinner, TextField, tileColorClass } from "@lumio/ui";
 import type { LocalAudioTrack, LocalVideoTrack } from "livekit-client";
-import { Lock, Mic, MicOff, Sparkles, Video, VideoOff } from "lucide-react";
+import { Lock, Mic, MicOff, Sparkles, SwitchCamera, Video, VideoOff } from "lucide-react";
+import { Popover } from "radix-ui";
 import { useEffect, useState, type FormEvent } from "react";
 import { FormError } from "@/components/AuthLayout";
 import { keyCheck, keyFrom, rememberKey } from "@/features/encryption/keys";
 import { encryptionSupported } from "@/features/encryption/room";
-import { backgroundEffectsSupported, setBlur } from "@/features/media/background";
+import { backgroundEffectsSupported, setBackground, type Background } from "@/features/media/background";
+import { BackgroundPicker } from "@/features/media/BackgroundPicker";
+import { facesAway, flipCamera, useCanFlipCamera } from "@/features/media/camera-flip";
 import { loadDevicePrefs, saveDevicePrefs } from "@/features/media/device-prefs";
 import { describeMediaProblem } from "@/features/media/media-errors";
 import { runNetworkCheck, type NetworkResult } from "@/features/media/network-check";
@@ -15,6 +18,7 @@ import { supportsOutputSelection, useDevices } from "@/features/media/use-device
 import { usePreviewTracks } from "@/features/media/use-preview-tracks";
 import { VideoPreview } from "@/features/media/VideoPreview";
 import { formatWhen } from "@/lib/format";
+import { toast } from "@/lib/toast";
 
 export type JoinChoices = {
   displayName: string;
@@ -23,7 +27,6 @@ export type JoinChoices = {
   audioDeviceId: string | undefined;
   videoDeviceId: string | undefined;
   speakerDeviceId: string | undefined;
-  blur: boolean;
   passcode: string | undefined;
   /** The key of an end-to-end encrypted meeting; null otherwise. Stays in this browser. */
   encryptionKey: string | null;
@@ -57,7 +60,9 @@ export function PreJoin({ summary, initialKey, askName, defaultName, joining, er
   const encryption = useMeetingKey(summary, initialKey);
   const preview = usePreviewTracks(prefs);
   const level = useAudioLevel(preview.audio.track?.mediaStreamTrack);
-  const blurSupported = backgroundEffectsSupported();
+  const effectsSupported = backgroundEffectsSupported();
+  // Bumped after turning the camera round, so the preview's mirroring is worked out again.
+  const [flips, setFlips] = useState(0);
 
   // Device labels are only readable after permission is granted, so refresh lists once tracks start.
   const permissionKey = `${Boolean(preview.audio.track)}-${Boolean(preview.video.track)}`;
@@ -76,10 +81,28 @@ export function PreJoin({ summary, initialKey, askName, defaultName, joining, er
 
   useEffect(() => {
     const track = preview.video.track;
-    if (track && blurSupported) {
-      setBlur(track, prefs.blur).catch(() => setPrefs((current) => ({ ...current, blur: false })));
+    if (track && effectsSupported) {
+      setBackground(track, prefs.background).catch(() => {
+        toast("That background could not be applied on this device.", "warning");
+        setPrefs((current) => ({ ...current, background: "none" }));
+      });
     }
-  }, [preview.video.track, prefs.blur, blurSupported]);
+  }, [preview.video.track, prefs.background, effectsSupported]);
+
+  const canFlip = useCanFlipCamera(permissionKey);
+
+  async function flip() {
+    const track = preview.video.track;
+    if (!track) {
+      return;
+    }
+    try {
+      await flipCamera(track);
+      setFlips((count) => count + 1);
+    } catch {
+      toast("The other camera could not start.", "warning");
+    }
+  }
 
   const network = useNetworkCheck();
 
@@ -106,7 +129,6 @@ export function PreJoin({ summary, initialKey, askName, defaultName, joining, er
       audioDeviceId: prefs.audioDeviceId,
       videoDeviceId: prefs.videoDeviceId,
       speakerDeviceId: prefs.speakerDeviceId,
-      blur: prefs.blur,
       passcode: needsPasscode ? passcode.trim() : undefined,
       encryptionKey,
       audioTrack: preview.audio.handOff(),
@@ -127,7 +149,7 @@ export function PreJoin({ summary, initialKey, askName, defaultName, joining, er
           )}
         >
           {preview.video.track && prefs.videoEnabled ? (
-            <VideoPreview track={preview.video.track} className="size-full object-cover" />
+            <VideoPreview key={flips} track={preview.video.track} mirrored={!facesAway(preview.video.track)} className="size-full object-cover" />
           ) : preview.video.starting ? (
             <Spinner label="Starting camera" className="size-8 text-muted" />
           ) : (
@@ -152,15 +174,21 @@ export function PreJoin({ summary, initialKey, askName, defaultName, joining, er
           >
             {prefs.videoEnabled ? "Camera on" : "Camera off"}
           </Button>
-          {blurSupported ? (
-            <Button
-              pressed={prefs.blur}
+          {effectsSupported ? (
+            <BackgroundMenu
+              value={prefs.background}
+              onChange={(background) => setPrefs((p) => ({ ...p, background }))}
               disabled={!prefs.videoEnabled || !preview.video.track}
-              onClick={() => setPrefs((p) => ({ ...p, blur: !p.blur }))}
-              icon={<Sparkles aria-hidden className="size-5" />}
+            />
+          ) : null}
+          {canFlip ? (
+            <Button
               size="lg"
+              disabled={!prefs.videoEnabled || !preview.video.track}
+              onClick={() => void flip()}
+              icon={<SwitchCamera aria-hidden className="size-5" />}
             >
-              Blur background
+              Flip camera
             </Button>
           ) : null}
         </div>
@@ -249,6 +277,28 @@ export function PreJoin({ summary, initialKey, askName, defaultName, joining, er
         </Button>
       </form>
     </main>
+  );
+}
+
+function BackgroundMenu({ value, onChange, disabled }: { value: Background; onChange: (value: Background) => void; disabled: boolean }) {
+  return (
+    <Popover.Root>
+      <Popover.Trigger asChild>
+        <Button size="lg" pressed={value !== "none"} disabled={disabled} icon={<Sparkles aria-hidden className="size-5" />}>
+          Background
+        </Button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          sideOffset={8}
+          collisionPadding={8}
+          aria-label="Choose a background"
+          className="lumio-fade z-40 w-[min(360px,calc(100vw-24px))] rounded-card border border-line bg-surface p-3 text-text shadow-float"
+        >
+          <BackgroundPicker value={value} onChange={onChange} />
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 

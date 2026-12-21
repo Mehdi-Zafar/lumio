@@ -21,6 +21,8 @@ export type Platform = {
   requestNotificationPermission(): Promise<NotificationPermission | "unsupported">;
   /** Shows a system notification if allowed. `onClick` focuses the app and runs. */
   notify(options: { title: string; body: string; tag: string; onClick?: () => void; requireInteraction?: boolean }): void;
+  /** Keeps the screen on until the returned function is called. Does nothing where unsupported. */
+  keepScreenAwake(): () => void;
   /** Whether messages can be pushed to this device while the app is closed. */
   supportsPush(): boolean;
   /** This device's push subscription, or null. */
@@ -78,6 +80,32 @@ const webPlatform: Platform = {
     } catch {
       // Some mobile browsers only allow notifications from a service worker; skip them there.
     }
+  },
+  keepScreenAwake() {
+    let lock: WakeLockSentinel | null = null;
+    let released = false;
+    const acquire = async () => {
+      if (released || !("wakeLock" in navigator) || document.visibilityState !== "visible") {
+        return;
+      }
+      try {
+        lock = await navigator.wakeLock.request("screen");
+        if (released) {
+          await lock.release();
+        }
+      } catch {
+        // Refused (battery saver, for example): the screen behaves as usual.
+      }
+    };
+    // The browser drops the lock whenever the page is hidden.
+    const onVisible = () => void acquire();
+    document.addEventListener("visibilitychange", onVisible);
+    void acquire();
+    return () => {
+      released = true;
+      document.removeEventListener("visibilitychange", onVisible);
+      void lock?.release().catch(() => undefined);
+    };
   },
   supportsPush() {
     return "serviceWorker" in navigator && "PushManager" in window && typeof Notification !== "undefined";

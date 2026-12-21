@@ -102,23 +102,40 @@ export class RealtimeHub {
   async attach(socket: WebSocket, user: SessionUser, early: Buffer[] = []): Promise<void> {
     const connection: Connection = { id: randomUUID(), socket, user, topics: new Set(), alive: true, typedAt: new Map() };
     this.connections.add(connection);
-    await this.subscribe(connection, topics.user(user.id));
-    if (!user.isAnonymous) {
-      await this.callPresence(() => this.presence?.connect(user.id, connection.id));
-    }
 
+    // The listener is registered before the first await: a client sends its subscriptions the moment the socket
+    // opens, and anything that arrives while the user topic and presence are set up must be held, not dropped.
+    // Held messages run first and in order; later ones wait for the same setup and then run as they come.
+    let ready = false;
+    const held: Buffer[] = [...early];
+    socket.on("message", (raw: Buffer) => {
+      if (ready) {
+        this.guard(this.onMessage(connection, raw), "message");
+      } else {
+        held.push(raw);
+      }
+    });
     socket.on("pong", () => {
       connection.alive = true;
-    });
-    socket.on("message", (raw: Buffer) => {
-      this.guard(this.onMessage(connection, raw), "message");
     });
     socket.on("close", () => {
       this.guard(this.detach(connection), "disconnect");
     });
-    for (const raw of early) {
-      await this.onMessage(connection, raw);
+
+    await this.subscribe(connection, topics.user(user.id));
+    if (!user.isAnonymous) {
+      await this.callPresence(() => this.presence?.connect(user.id, connection.id));
     }
+    // `ready` is set in the same turn as the last check, so nothing can slip between the drain and live handling.
+    while (held.length > 0) {
+      const raw = held.shift();
+      if (raw) {
+        await this.onMessage(connection, raw).catch((error: unknown) =>
+          this.log.warn({ err: error instanceof Error ? error.message : error }, "realtime message failed"),
+        );
+      }
+    }
+    ready = true;
   }
 
   async close(): Promise<void> {

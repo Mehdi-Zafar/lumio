@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+<defs>
+<linearGradient id="dim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1c2430"/><stop offset="1" stop-color="#11161e"/></linearGradient>
+<radialGradient id="glow" cx=".5" cy=".3" r=".65"><stop offset="0" stop-color="#ffc877" stop-opacity=".35"/><stop offset="1" stop-color="#ffc877" stop-opacity="0"/></radialGradient>
+<filter id="soft"><feGaussianBlur stdDeviation="6"/></filter>
+<g id="books">
+<rect x="0" y="30" width="26" height="130" fill="#8c3f3a"/><rect x="28" y="12" width="34" height="148" fill="#2f5d62"/><rect x="64" y="44" width="22" height="116" fill="#c9a15b"/>
+<rect x="88" y="22" width="30" height="138" fill="#4a5578"/><rect x="120" y="52" width="40" height="108" fill="#7a6a58"/><rect x="162" y="18" width="24" height="142" fill="#a65d44"/>
+<rect x="188" y="40" width="32" height="120" fill="#53705a"/><path d="M232 160l44-112 26 10-42 102z" fill="#b08d6a"/>
+</g>
+</defs>
+<rect width="1280" height="720" fill="url(#dim)"/>
+<g filter="url(#soft)">
+<g fill="#5a4330"><rect x="0" y="190" width="1280" height="18"/><rect x="0" y="380" width="1280" height="18"/><rect x="0" y="570" width="1280" height="18"/></g>
+<use href="#books" x="30" y="30"/><use href="#books" x="390" y="30"/><use href="#books" x="760" y="30"/><use href="#books" x="1060" y="30"/>
+<use href="#books" x="160" y="220"/><use href="#books" x="520" y="220"/><use href="#books" x="930" y="220"/>
+<use href="#books" x="20" y="410"/><use href="#books" x="420" y="410"/><use href="#books" x="700" y="410"/><use href="#books" x="1040" y="410"/>
+<circle cx="345" cy="340" r="36" fill="#d8b56f"/><rect x="850" y="320" width="46" height="60" rx="10" fill="#cfd8d3"/>
+</g>
+<rect width="1280" height="720" fill="url(#glow)"/>
+</svg>

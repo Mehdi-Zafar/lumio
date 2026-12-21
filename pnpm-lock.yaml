@@ -184,6 +184,9 @@ importers:
       '@lumio/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@mediapipe/tasks-vision':
+        specifier: 0.10.14
+        version: 0.10.14
       '@tanstack/react-query':
         specifier: ^5.108.6
         version: 5.108.6(@types/react@19.3.3)(react@19.3.1)

@@ -24,6 +24,7 @@ import {
   Smile,
   Sparkles,
   Stethoscope,
+  SwitchCamera,
   Target,
   Undo2,
   Users,
@@ -50,6 +51,7 @@ import { MeetingSettingsDialog } from "./MeetingSettingsDialog";
 import { PHONE_SCREEN, useDockPosition } from "./use-dock-position";
 import type { useLocalControls } from "./use-local-controls";
 import { useRole } from "./use-participant-state";
+import { useCameraFlip } from "./use-camera-flip";
 import { useSendReaction } from "./use-reactions";
 
 type Controls = ReturnType<typeof useLocalControls>;
@@ -298,6 +300,7 @@ function MoreMenu({
   const { breakouts, assistant } = useRoomState();
   const side = useSideRooms();
   const assigned = breakouts?.rooms.find((room) => room.id === breakouts.assignments[localParticipant.identity]);
+  const flip = useCameraFlip();
 
   return (
     <>
@@ -332,6 +335,12 @@ function MoreMenu({
                   <DropdownMenu.Item className={itemClass} onSelect={() => void controls.toggleShare()}>
                     <MonitorUp aria-hidden className="size-4" />
                     {controls.isScreenShareEnabled ? "Stop sharing" : "Share screen"}
+                  </DropdownMenu.Item>
+                ) : null}
+                {flip ? (
+                  <DropdownMenu.Item className={itemClass} onSelect={() => void flip()}>
+                    <SwitchCamera aria-hidden className="size-4" />
+                    Switch camera
                   </DropdownMenu.Item>
                 ) : null}
                 <DropdownMenu.Item className={itemClass} onSelect={() => void controls.toggleHand()}>

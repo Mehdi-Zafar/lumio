@@ -2,7 +2,8 @@ import { RoomEvent, Track, VideoPresets, VideoQuality, type LocalVideoTrack, typ
 import { useEffect } from "react";
 import { create } from "zustand";
 import { useCallUi } from "@/features/call/call-store";
-import { backgroundEffectsSupported, setBlur } from "@/features/media/background";
+import { backgroundEffectsSupported, setBackground } from "@/features/media/background";
+import { loadDevicePrefs } from "@/features/media/device-prefs";
 import { toast } from "@/lib/toast";
 import { diagnose, type FixId, type Problem, type Situation } from "./diagnose";
 import { measure, type Counters } from "./measure";
@@ -67,7 +68,7 @@ async function change(room: Room, fix: FixId, on: boolean): Promise<void> {
     case "no-blur": {
       const track = cameraTrack(room);
       if (track && backgroundEffectsSupported()) {
-        await setBlur(track, !on);
+        await setBackground(track, on ? "none" : loadDevicePrefs().background);
       }
     }
   }

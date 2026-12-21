@@ -19,6 +19,7 @@ import { PANEL_LABELS } from "./SidePanel";
 import type { useLocalControls } from "./use-local-controls";
 import { useRole } from "./use-participant-state";
 import { useSendReaction } from "./use-reactions";
+import { useCameraFlip } from "./use-camera-flip";
 
 /** Every in-call action, offered to the command palette while the call is on screen. */
 export function useCallCommands(controls: ReturnType<typeof useLocalControls>): void {
@@ -30,6 +31,7 @@ export function useCallCommands(controls: ReturnType<typeof useLocalControls>): 
   const saveMoment = useSaveMoment();
   const sendReaction = useSendReaction();
   const side = useSideRooms();
+  const flip = useCameraFlip();
   const setInCall = useCommandStore((state) => state.setInCall);
 
   useEffect(() => {
@@ -61,6 +63,7 @@ export function useCallCommands(controls: ReturnType<typeof useLocalControls>): 
         disabled: controls.canShare || controls.isScreenShareEnabled ? null : "Not available to you here",
       }),
       call("hand", controls.handRaised ? "Lower hand" : "Raise hand", () => void controls.toggleHand()),
+      ...(flip ? [call("flip", "Switch camera (front or back)", () => void flip(), { keywords: "rear flip" })] : []),
       call("moment", "Save moment (last 30 seconds)", () => void saveMoment(), { keywords: "bookmark" }),
       ...(capture.assistantOffered
         ? [

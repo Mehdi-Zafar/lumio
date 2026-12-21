@@ -1,8 +1,8 @@
 import type { LocalVideoTrack } from "livekit-client";
 import { useEffect, useRef } from "react";
 
-/** Renders a local camera track, mirrored like a mirror (only for the local preview). */
-export function VideoPreview({ track, className }: { track: LocalVideoTrack; className?: string }) {
+/** Renders a local camera track, mirrored like a mirror unless it is the camera facing away. */
+export function VideoPreview({ track, mirrored = true, className }: { track: LocalVideoTrack; mirrored?: boolean; className?: string }) {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     const element = ref.current;
@@ -14,5 +14,5 @@ export function VideoPreview({ track, className }: { track: LocalVideoTrack; cla
       track.detach(element);
     };
   }, [track]);
-  return <video ref={ref} muted playsInline autoPlay className={className} style={{ transform: "scaleX(-1)" }} />;
+  return <video ref={ref} muted playsInline autoPlay className={className} style={mirrored ? { transform: "scaleX(-1)" } : undefined} />;
 }

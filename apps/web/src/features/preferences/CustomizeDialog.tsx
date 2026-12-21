@@ -120,6 +120,7 @@ function Options() {
         options={[
           ["over", "Over the video"],
           ["below", "Below the video"],
+          ["float", "Floating (drag it)"],
         ]}
       />
       <Choice

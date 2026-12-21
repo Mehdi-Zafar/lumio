@@ -9,6 +9,7 @@ import { useLateJoinOffer } from "@/features/assistant/use-late-join-offer";
 import { OutgoingCallBanner } from "@/features/calls/OutgoingCallBanner";
 import { Captions, useCaptionChannel } from "@/features/captions/Captions";
 import { useDoctorMonitor } from "@/features/doctor/use-doctor";
+import { useCallBackground } from "@/features/media/use-call-background";
 import { useEncryptionErrors } from "@/features/encryption/use-encryption-errors";
 import { useSaveMoment } from "@/features/outcomes/use-moments";
 import { SharedDocumentContext, useSharedDocumentConnection } from "@/features/collab/use-shared-document";
@@ -41,6 +42,7 @@ import { useLobby } from "./use-lobby";
 import { useLocalControls } from "./use-local-controls";
 import { HandQueueContext, useHandQueueValue, useRole, useRoomParticipants } from "./use-participant-state";
 import { useCallShortcuts } from "./use-shortcuts";
+import { useWakeLock } from "./use-wake-lock";
 
 type Props = { join: JoinResponse; choices: JoinChoices; callId: string | null; onEnd: (end: CallEnd) => void };
 
@@ -141,6 +143,7 @@ function InCall() {
   useTalkTimeMeter(voice);
   useDoctorMonitor(main);
   useLateJoinOffer();
+  useWakeLock();
   const encryptionFailed = useEncryptionErrors(main);
 
   const roomName = breakouts.breakouts?.rooms.find((room) => room.id === breakoutRoom?.ref.id)?.name ?? null;
@@ -205,6 +208,7 @@ function CallDock({ hidden }: { hidden: boolean }) {
   useCallShortcuts(controls, saveMoment);
   useCallCommands(controls);
   useReactionReceiver();
+  useCallBackground();
   return <Dock hidden={hidden} controls={controls} />;
 }
 

@@ -37,7 +37,7 @@ export const PANEL_MIN_WIDTH = 280;
 export const PANEL_MAX_WIDTH = 560;
 export const PANEL_DEFAULT_WIDTH = 340;
 
-export const CaptionPlacement = z.enum(["over", "below"]);
+export const CaptionPlacement = z.enum(["over", "below", "float"]);
 export type CaptionPlacement = z.infer<typeof CaptionPlacement>;
 
 const coordinate = z.number().finite().min(0).max(10_000);
@@ -61,6 +61,8 @@ export const PanelPrefs = z.object({
   width: z.number().min(PANEL_MIN_WIDTH).max(PANEL_MAX_WIDTH).catch(PANEL_DEFAULT_WIDTH).default(PANEL_DEFAULT_WIDTH),
   float: FloatRect.catch({ x: 24, y: 96, width: 360, height: 460 }).default({ x: 24, y: 96, width: 360, height: 460 }),
   captions: CaptionPlacement.catch("over").default("over"),
+  /** Where floating captions sit, from the top left of the window. */
+  captionsAt: z.object({ x: coordinate, y: coordinate }).catch({ x: 48, y: 120 }).default({ x: 48, y: 120 }),
 });
 export type PanelPrefs = z.infer<typeof PanelPrefs>;
 

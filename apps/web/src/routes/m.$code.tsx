@@ -124,7 +124,6 @@ function MeetingPage() {
       audioDeviceId: prefs.audioDeviceId,
       videoDeviceId: prefs.videoDeviceId,
       speakerDeviceId: prefs.speakerDeviceId,
-      blur: false,
       passcode: undefined,
       // Ringing calls are never encrypted.
       encryptionKey: null,

@@ -1,5 +1,9 @@
-import { useMediaDeviceSelect } from "@livekit/components-react";
+import { useLocalParticipant, useMediaDeviceSelect } from "@livekit/components-react";
 import { Button, Dialog, DialogClose, SelectField } from "@lumio/ui";
+import { Track, type LocalVideoTrack } from "livekit-client";
+import { useState } from "react";
+import { backgroundEffectsSupported, setBackground, type Background } from "@/features/media/background";
+import { BackgroundPicker } from "@/features/media/BackgroundPicker";
 import { loadDevicePrefs, saveDevicePrefs, type DevicePrefs } from "@/features/media/device-prefs";
 import { supportsOutputSelection } from "@/features/media/use-devices";
 import { toast } from "@/lib/toast";
@@ -11,12 +15,40 @@ export function DeviceSettingsDialog({ open, onOpenChange }: Props) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title="Audio and video">
       {open ? <DeviceSelects /> : null}
+      {open && backgroundEffectsSupported() ? <BackgroundSetting /> : null}
       <DialogClose asChild>
         <Button variant="accent" className="self-end">
           Done
         </Button>
       </DialogClose>
     </Dialog>
+  );
+}
+
+function BackgroundSetting() {
+  const { localParticipant } = useLocalParticipant();
+  const [value, setValue] = useState(() => loadDevicePrefs().background);
+
+  async function choose(background: Background) {
+    setValue(background);
+    saveDevicePrefs({ ...loadDevicePrefs(), background });
+    // With the camera off there is nothing to change yet; the choice is applied when it starts.
+    const track = localParticipant.getTrackPublication(Track.Source.Camera)?.track as LocalVideoTrack | undefined;
+    if (!track) {
+      return;
+    }
+    try {
+      await setBackground(track, background);
+    } catch {
+      toast("That background could not be applied on this device.", "warning");
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="text-14 font-semibold">Background</h3>
+      <BackgroundPicker value={value} onChange={(background) => void choose(background)} />
+    </div>
   );
 }
 

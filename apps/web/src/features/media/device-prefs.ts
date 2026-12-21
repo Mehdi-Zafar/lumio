@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isBackground, type Background } from "./background";
 
 const DevicePrefs = z.object({
   audioDeviceId: z.string().optional(),
@@ -6,7 +7,7 @@ const DevicePrefs = z.object({
   speakerDeviceId: z.string().optional(),
   audioEnabled: z.boolean().default(true),
   videoEnabled: z.boolean().default(true),
-  blur: z.boolean().default(false),
+  background: z.custom<Background>(isBackground).catch("none").default("none"),
 });
 export type DevicePrefs = z.infer<typeof DevicePrefs>;
 
@@ -14,7 +15,9 @@ const KEY = "lumio.devices";
 
 export function loadDevicePrefs(): DevicePrefs {
   try {
-    const parsed = DevicePrefs.safeParse(JSON.parse(localStorage.getItem(KEY) ?? "{}"));
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Record<string, unknown>;
+    // Choices saved before there were scenes only said whether to blur.
+    const parsed = DevicePrefs.safeParse({ ...stored, background: stored.background ?? (stored.blur === true ? "blur" : "none") });
     return parsed.success ? parsed.data : DevicePrefs.parse({});
   } catch {
     return DevicePrefs.parse({});
