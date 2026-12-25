@@ -68,6 +68,25 @@ describe("host controls (needs docker compose services)", () => {
     expect((await join(attacker, code, { passcode: "4321" })).statusCode).toBe(429);
   });
 
+  it("limits wrong passcodes per network, so new guest accounts do not help", async () => {
+    const { host, member, code } = await setup(app);
+    await host.request({ method: "PATCH", url: `/api/meetings/${code}/settings`, payload: { passcode: "4321" } });
+    // Right answers are not counted against the network.
+    expect((await join(member, code, { passcode: "4321" })).statusCode).toBe(200);
+    const statuses: number[] = [];
+    for (let account = 0; account < 5; account += 1) {
+      const guest = new TestClient(app);
+      await guest.signInAsGuest();
+      for (let i = 0; i < 4; i += 1) {
+        statuses.push((await join(guest, code, { passcode: `bad${account}${i}` })).statusCode);
+      }
+    }
+    expect(statuses).toEqual(Array<number>(20).fill(403));
+    const fresh = new TestClient(app);
+    await fresh.signInAsGuest();
+    expect((await join(fresh, code, { passcode: "4321" })).statusCode).toBe(429);
+  });
+
   it("refuses new joins when locked, except for the host", async () => {
     const { host, member, code } = await setup(app);
     await host.request({ method: "PATCH", url: `/api/meetings/${code}/settings`, payload: { locked: true } });

@@ -16,7 +16,7 @@ import {
 } from "@lumio/shared";
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { parse, requireAccount, requireUser, type SessionUser } from "../http";
+import { networkOf, parse, requireAccount, requireUser, type SessionUser } from "../http";
 import type { LiveKit } from "../livekit";
 import type { Lobby } from "../services/lobby";
 import { buildIcs } from "../services/ics";
@@ -40,6 +40,8 @@ import { hashPasscode, verifyPasscode } from "../services/passcode";
 import { allowedSources } from "../services/permissions";
 
 const MAX_PASSCODE_ATTEMPTS = 5;
+/** Wrong passcodes only: enough for a shared office, far too few to guess even a four-digit one. */
+const MAX_PASSCODE_ATTEMPTS_PER_NETWORK = 20;
 
 type CodeParams = { Params: { code: string } };
 type TargetParams = { Params: { code: string; identity: string } };
@@ -175,7 +177,7 @@ export function meetingRoutes(livekit: LiveKit, lobby: Lobby, moderation: Modera
             throw new AppError("forbidden", "This meeting is locked. Ask the host to unlock it.");
           }
           if (settings.passcodeHash && !(await lobby.hasPassedPasscode(row.id, viewer.id))) {
-            await checkPasscode(row, viewer, settings.passcodeHash, input.passcode);
+            await checkPasscode(row, viewer, networkOf(request.ip), settings.passcodeHash, input.passcode);
           }
           if (settings.waitingRoom && !(await lobby.isAdmitted(row.id, viewer.id))) {
             await lobby.touch(row.id, { userId: viewer.id, displayName, isGuest: viewer.isAnonymous, since: Date.now() });
@@ -212,17 +214,26 @@ export function meetingRoutes(livekit: LiveKit, lobby: Lobby, moderation: Modera
       },
     );
 
-    async function checkPasscode(row: MeetingRow, viewer: SessionUser, hash: string, passcode: string | undefined) {
+    async function checkPasscode(
+      row: MeetingRow,
+      viewer: SessionUser,
+      network: string,
+      hash: string,
+      passcode: string | undefined,
+    ) {
       if (!passcode) {
         throw new AppError("unauthorized", "This meeting needs a passcode.", { reason: "passcode_required" });
       }
-      const attempts = await lobby.countPasscodeAttempt(row.id, viewer.id);
-      if (attempts > MAX_PASSCODE_ATTEMPTS) {
+      // Per person, and per network because a guest account costs nothing to replace.
+      const byPerson = await lobby.countPasscodeAttempt(row.id, `u:${viewer.id}`);
+      const byNetwork = await lobby.countPasscodeAttempt(row.id, `ip:${network}`);
+      if (byPerson > MAX_PASSCODE_ATTEMPTS || byNetwork > MAX_PASSCODE_ATTEMPTS_PER_NETWORK) {
         throw new AppError("rate_limited", "Too many wrong passcodes. Try again in 15 minutes.");
       }
       if (!(await verifyPasscode(passcode, hash))) {
         throw new AppError("forbidden", "That passcode is not right.", { reason: "passcode_wrong" });
       }
+      await lobby.forgivePasscodeAttempt(row.id, `ip:${network}`);
       await lobby.markPasscodePassed(row.id, viewer.id);
     }
 

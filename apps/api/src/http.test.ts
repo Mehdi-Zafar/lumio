@@ -1,6 +1,6 @@
 import Fastify, { type FastifyRequest } from "fastify";
 import { describe, expect, it } from "vitest";
-import { installSecurityHeaders, loggedRequest } from "./http";
+import { installSecurityHeaders, loggedRequest, networkOf } from "./http";
 
 const logged = (url: string) => loggedRequest({ method: "GET", url, host: "lumio.test", ip: "203.0.113.7" } as FastifyRequest).url;
 
@@ -11,6 +11,17 @@ describe("loggedRequest", () => {
     expect(logged("/api/auth/callback/google?code=4%2F0Ab&state=x")).toBe("/api/auth/callback/google");
     expect(logged("/api/auth/verify-email?token=secret")).toBe("/api/auth/verify-email");
     expect(logged("/api/auth/reset-password/s3cret-token?callbackURL=%2Freset")).toBe("/api/auth/reset-password/[token]");
+  });
+});
+
+describe("networkOf", () => {
+  it("counts an IPv4 address by itself and an IPv6 /64 as one", () => {
+    expect(networkOf("203.0.113.7")).toBe("203.0.113.7");
+    expect(networkOf("::ffff:203.0.113.7")).toBe("203.0.113.7");
+    expect(networkOf("2001:db8:1:2:aaaa::1")).toBe(networkOf("2001:DB8:0001:2:bbbb:cccc:dddd:eeee"));
+    expect(networkOf("2001:db8:1:2::1")).not.toBe(networkOf("2001:db8:1:3::1"));
+    expect(networkOf("2001:db8::1")).toBe("2001:db8:0:0::/64");
+    expect(networkOf("::1")).toBe("0:0:0:0::/64");
   });
 });
 

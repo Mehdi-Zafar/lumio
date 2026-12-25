@@ -13,7 +13,8 @@ const keys = {
   admitted: (meetingId: string) => `lobby:${meetingId}:admitted`,
   removed: (meetingId: string) => `meeting:${meetingId}:removed`,
   passed: (meetingId: string) => `meeting:${meetingId}:passcode-ok`,
-  attempts: (meetingId: string, userId: string) => `meeting:${meetingId}:passcode-attempts:${userId}`,
+  /** `who` is a user or an address: see `countPasscodeAttempt`. */
+  attempts: (meetingId: string, who: string) => `meeting:${meetingId}:passcode-attempts:${who}`,
 };
 
 export function createLobby(redis: Redis, hub: RealtimeHub) {
@@ -93,14 +94,22 @@ export function createLobby(redis: Redis, hub: RealtimeHub) {
     return (await redis.sismember(keys.passed(meetingId), userId)) === 1;
   }
 
-  /** Counts a passcode attempt; returns how many were made in the current 15-minute window. */
-  async function countPasscodeAttempt(meetingId: string, userId: string): Promise<number> {
-    const key = keys.attempts(meetingId, userId);
+  /**
+   * Counts a passcode attempt by `who` (`u:<user id>` or `ip:<network>`); returns how many were made in the
+   * current 15-minute window. Counted before the passcode is checked, so parallel guesses cannot slip through.
+   */
+  async function countPasscodeAttempt(meetingId: string, who: string): Promise<number> {
+    const key = keys.attempts(meetingId, who);
     const count = await redis.incr(key);
     if (count === 1) {
       await redis.expire(key, 15 * 60);
     }
     return count;
+  }
+
+  /** Takes back an attempt that turned out right, so an office full of people does not use up its address. */
+  async function forgivePasscodeAttempt(meetingId: string, who: string): Promise<void> {
+    await redis.decr(keys.attempts(meetingId, who));
   }
 
   /** Forgets passcode passes, e.g. after the host changes the passcode. */
@@ -121,6 +130,7 @@ export function createLobby(redis: Redis, hub: RealtimeHub) {
     markPasscodePassed,
     hasPassedPasscode,
     countPasscodeAttempt,
+    forgivePasscodeAttempt,
     resetPasscodePasses,
     notifyHosts,
   };

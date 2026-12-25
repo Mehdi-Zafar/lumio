@@ -56,6 +56,26 @@ export function loggedRequest(request: FastifyRequest) {
   };
 }
 
+/**
+ * The network behind an address, for limits per place rather than per person: a home or phone line usually has a
+ * whole IPv6 /64 to itself, so its addresses count as one.
+ */
+export function networkOf(ip: string): string {
+  if (!ip.includes(":")) {
+    return ip;
+  }
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (mapped?.[1]) {
+    return mapped[1];
+  }
+  const [head = "", tail] = (ip.split("%", 1)[0] ?? "").split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const zeros = tail === undefined ? 0 : Math.max(0, 8 - left.length - right.length);
+  const groups = [...left, ...Array<string>(zeros).fill("0"), ...right].slice(0, 4);
+  return `${groups.map((group) => group.toLowerCase().replace(/^0+(?=.)/, "")).join(":")}::/64`;
+}
+
 /** The API only answers with data: nothing it sends should run, be framed, be guessed at or be kept. */
 export function installSecurityHeaders(app: FastifyInstance): void {
   app.addHook("onSend", async (_request, reply) => {
