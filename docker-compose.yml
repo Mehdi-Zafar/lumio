@@ -41,6 +41,14 @@ services:
     environment:
       EGRESS_CONFIG_FILE: /etc/egress.yaml
     volumes: [./infra/egress.yaml:/etc/egress.yaml:ro]
+    # Chrome needs up to 25 s to start when its files are not in memory, and the recorder gives up after 20. Reading them
+    # now and then keeps them there, so the first recording after a restart or a quiet night works too.
+    healthcheck:
+      test: ["CMD-SHELL", "find /opt/google/chrome -type f -exec cat {} + > /dev/null"]
+      interval: 2m
+      timeout: 60s
+      start_period: 60s
+      start_interval: 10s
     depends_on: [livekit, redis, s3]
 
   # S3-compatible object storage (MinIO's public images are no longer published; see docs/decisions.md).

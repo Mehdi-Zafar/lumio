@@ -15,6 +15,26 @@ const playback = (page: Page) =>
     paused: video.paused,
   }));
 
+// Needs LiveKit, Egress and object storage, but no AI.
+test("a recording plays back on the meeting page", async ({ page }) => {
+  test.setTimeout(240_000);
+  await hostNewMeeting(page, "Sara Ahmed");
+  await joinFromPreJoin(page);
+  await moreMenu(page, "Start recording");
+  await expect(page.getByRole("status").filter({ hasText: "Recording" })).toBeVisible({ timeout: 60_000 });
+  // The notice comes before the picture: the recorder needs up to 20 s to start, and stopping earlier saves nothing.
+  await page.waitForTimeout(35_000);
+  await moreMenu(page, "Stop recording");
+  await expect(page.getByRole("status").filter({ hasText: "Recording" })).toHaveCount(0);
+  await moreMenu(page, "End meeting for everyone");
+  await page.getByRole("link", { name: "Open meeting page" }).click();
+  const video = page.getByLabel("Meeting recording");
+  await expect(video).toBeVisible({ timeout: 120_000 });
+  await expect.poll(async () => (await playback(page)).width, { timeout: 30_000 }).toBeGreaterThan(0);
+  await video.evaluate((element: HTMLVideoElement) => element.play());
+  await expect.poll(async () => (await playback(page)).time, { timeout: 15_000 }).toBeGreaterThan(1);
+});
+
 // Needs the whole stack: LiveKit, Egress, object storage, speech-to-text and the agent (see PROGRESS.md).
 test("a recorded and transcribed meeting plays back with its transcript", async ({ page, browser, playwright, baseURL }) => {
   test.skip(!aiEnabled || process.env.STT_PROVIDER !== "openai-compatible", "speech-to-text is not configured");
