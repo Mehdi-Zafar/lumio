@@ -11,3 +11,6 @@ test-results
 playwright-report
 .DS_Store
 infra/data
+
+deploy/.env
+deploy/backups

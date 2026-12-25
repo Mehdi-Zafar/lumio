@@ -1,0 +1,85 @@
+# Everything public arrives here. Certificates for all four names are obtained and renewed automatically.
+#
+# Caddy sorts directives itself and not by their place in this file, so whatever must exclude each other is in
+# `handle` blocks: only the first that matches runs.
+{
+	email {$ACME_EMAIL}
+	{$CADDY_GLOBAL}
+	servers :443 {
+		listener_wrappers {
+			# TURN over TLS shares port 443 with the website, told apart by the name the client asks for, so calls work
+			# from networks that allow nothing but HTTPS. TLS ends here; LiveKit gets the plain stream.
+			layer4 {
+				@turn tls sni {$TURN_DOMAIN}
+				route @turn {
+					tls
+					proxy livekit:5349
+				}
+			}
+			tls
+		}
+	}
+}
+
+{$APP_DOMAIN} {
+	# Only services inside the stack call these.
+	@internal path /api/internal/* /api/livekit/webhook
+	handle @internal {
+		respond 404
+	}
+
+	# The API sends its own security headers.
+	@api path /api/* /ws /ws/*
+	handle @api {
+		reverse_proxy api:3001
+	}
+
+	# A missing asset is a 404: an old page must not get HTML in place of a script.
+	handle /assets/* {
+		import security-headers.caddy
+		encode zstd gzip
+		root * /srv
+		@found file
+		header @found Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	# Any other path that is not a file is a page of the app.
+	handle {
+		import security-headers.caddy
+		encode zstd gzip
+		root * /srv
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+{$RTC_DOMAIN} {
+	# Browsers only need the signalling endpoint; the admin API stays inside the stack.
+	@signal path /rtc /rtc/*
+	handle @signal {
+		reverse_proxy livekit:7880
+	}
+	handle {
+		respond 404
+	}
+}
+
+{$FILES_DOMAIN} {
+	# Browsers only read, with links the API signs. Uploads go through the API.
+	@read method GET HEAD
+	handle @read {
+		header X-Content-Type-Options "nosniff"
+		header Content-Security-Policy "default-src 'none'; sandbox"
+		reverse_proxy s3:9000
+	}
+	handle {
+		respond 405
+	}
+}
+
+# Exists so that a certificate is obtained for the TURN name; the layer4 route above takes its traffic.
+{$TURN_DOMAIN} {
+	respond 404
+}

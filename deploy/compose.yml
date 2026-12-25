@@ -1,0 +1,202 @@
+# A complete Lumio server on one machine. See docs/deployment.md.
+#   cd deploy && ./init.sh && docker compose up -d
+name: lumio-prod
+
+x-logging: &logging
+  logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
+
+services:
+  web:
+    build: { context: .., dockerfile: deploy/Dockerfile, target: web }
+    image: lumio/web:${LUMIO_VERSION:-latest}
+    restart: unless-stopped
+    <<: *logging
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL:?}
+      APP_DOMAIN: ${APP_DOMAIN:?}
+      RTC_DOMAIN: ${RTC_DOMAIN:?}
+      TURN_DOMAIN: ${TURN_DOMAIN:?}
+      FILES_DOMAIN: ${FILES_DOMAIN:?}
+      CADDY_GLOBAL: ${CADDY_GLOBAL:-}
+    volumes: [caddydata:/data]
+    depends_on:
+      api: { condition: service_healthy }
+
+  migrate:
+    image: lumio/api:${LUMIO_VERSION:-latest}
+    <<: *logging
+    build: { context: .., dockerfile: deploy/Dockerfile, target: api }
+    command: ["node", "dist/migrate.js"]
+    environment:
+      DATABASE_URL: postgres://lumio:${POSTGRES_PASSWORD:?}@postgres:5432/lumio
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    image: lumio/api:${LUMIO_VERSION:-latest}
+    restart: unless-stopped
+    <<: *logging
+    # Settings for optional features (mail, push, Google, AI) come straight from .env.
+    env_file: [.env]
+    environment:
+      NODE_ENV: production
+      PORT: "3001"
+      # Only the reverse proxy can reach this container, so the address it reports is the visitor's.
+      TRUST_PROXY: "true"
+      # Only raised for a load test (deploy/load/api.mjs).
+      AUTH_RATE_LIMIT_SCALE: ${AUTH_RATE_LIMIT_SCALE:-1}
+      APP_ORIGIN: https://${APP_DOMAIN}
+      DATABASE_URL: postgres://lumio:${POSTGRES_PASSWORD}@postgres:5432/lumio
+      REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379
+      LIVEKIT_URL: http://livekit:7880
+      LIVEKIT_PUBLIC_URL: wss://${RTC_DOMAIN}
+      S3_ENDPOINT: http://s3:9000
+      S3_EGRESS_ENDPOINT: http://s3:9000
+      S3_PUBLIC_ENDPOINT: https://${FILES_DOMAIN}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      s3: { condition: service_started }
+      livekit: { condition: service_started }
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    <<: *logging
+    environment:
+      POSTGRES_USER: lumio
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: lumio
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lumio"]
+      interval: 5s
+      retries: 20
+
+  # Holds sign-in sessions as well as short-lived state, so it is written to disk.
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    <<: *logging
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD}"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      retries: 20
+    environment: { REDIS_PASSWORD: "${REDIS_PASSWORD}" }
+
+  livekit:
+    image: livekit/livekit-server:v1.13
+    restart: unless-stopped
+    <<: *logging
+    networks:
+      default: { ipv4_address: "${LIVEKIT_INTERNAL_IP:-10.213.77.10}" }
+    ports:
+      # Media: UDP first, TCP when UDP is blocked, then TURN (3478/udp here, and TLS on 443 through Caddy).
+      - "${RTC_UDP_PORT:-7882}:${RTC_UDP_PORT:-7882}/udp"
+      - "${RTC_TCP_PORT:-7881}:${RTC_TCP_PORT:-7881}"
+      - "${TURN_UDP_PORT:-3478}:${TURN_UDP_PORT:-3478}/udp"
+    environment:
+      LIVEKIT_CONFIG: |
+        port: 7880
+        rtc:
+          udp_port: ${RTC_UDP_PORT:-7882}
+          tcp_port: ${RTC_TCP_PORT:-7881}
+          ${RTC_ADDRESS:-use_external_ip: true}
+          # The recorder and the transcription agent reach media inside the stack.
+          advertise_internal_ip: true
+        turn:
+          enabled: true
+          domain: ${TURN_DOMAIN}
+          udp_port: ${TURN_UDP_PORT:-3478}
+          tls_port: 5349
+          external_tls: true
+          # TURN refuses to relay to private addresses, which protects the other services here. LiveKit's own media port
+          # is the one exception: without it, people who can only use TURN join but hear and see nothing.
+          allow_restricted_peer_cidrs: ["${LIVEKIT_INTERNAL_IP:-10.213.77.10}/32"]
+        redis:
+          address: redis:6379
+          password: ${REDIS_PASSWORD}
+        keys:
+          ${LIVEKIT_API_KEY:?}: ${LIVEKIT_API_SECRET:?}
+        webhook:
+          api_key: ${LIVEKIT_API_KEY}
+          urls: ["http://api:3001/api/livekit/webhook"]
+        room:
+          empty_timeout: 300
+          departure_timeout: 20
+        logging: { level: info }
+    depends_on:
+      redis: { condition: service_healthy }
+
+  # Records meetings. Each recording runs a browser and needs about 2 to 4 CPU cores while it runs.
+  egress:
+    image: livekit/egress:v1.15
+    restart: unless-stopped
+    <<: *logging
+    cap_add: [SYS_ADMIN]
+    environment:
+      EGRESS_CONFIG_BODY: |
+        api_key: ${LIVEKIT_API_KEY}
+        api_secret: ${LIVEKIT_API_SECRET}
+        ws_url: ws://livekit:7880
+        insecure: true
+        redis:
+          address: redis:6379
+          password: ${REDIS_PASSWORD}
+        health_port: 9090
+    # Chrome needs up to 25 s to start when its files are not in memory, and the recorder gives up after 20. Reading them
+    # now and then keeps them there, so the first recording after a restart or a quiet night works too.
+    healthcheck:
+      test: ["CMD-SHELL", "find /opt/google/chrome -type f -exec cat {} + > /dev/null && curl -sf http://127.0.0.1:9090/ > /dev/null"]
+      interval: 2m
+      timeout: 60s
+      start_period: 60s
+      start_interval: 10s
+    depends_on: [livekit, s3]
+
+  # File storage for chat files and recordings. To use another S3 service, see docs/deployment.md.
+  s3:
+    image: chrislusf/seaweedfs:4.56
+    restart: unless-stopped
+    <<: *logging
+    command: server -dir=/data -s3 -s3.port=9000 -master.volumeSizeLimitMB=1024 -volume.max=0
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:?}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?}
+    volumes: [s3data:/data]
+
+  # Captions and transcripts. Started with: docker compose --profile ai up -d
+  agent:
+    profiles: [ai]
+    build: { context: .., dockerfile: deploy/Dockerfile, target: agent }
+    image: lumio/agent:${LUMIO_VERSION:-latest}
+    restart: unless-stopped
+    <<: *logging
+    env_file: [.env]
+    environment:
+      NODE_ENV: production
+      LIVEKIT_URL: http://livekit:7880
+      API_URL: http://api:3001
+    depends_on:
+      api: { condition: service_healthy }
+
+# LiveKit has a fixed address (see its TURN settings); the others get theirs from the upper half, so none can take it.
+# If this range is already in use on your network, set all three in .env.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${INTERNAL_SUBNET:-10.213.77.0/24}
+          ip_range: ${INTERNAL_RANGE:-10.213.77.128/25}
+
+volumes:
+  caddydata:
+  pgdata:
+  redisdata:
+  s3data:

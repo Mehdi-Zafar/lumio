@@ -1,0 +1,14 @@
+**/node_modules
+**/dist
+**/release
+**/.turbo
+**/test-results
+**/playwright-report
+**/*.log
+.git
+.env
+**/.env
+**/.env.local
+deploy/.env*
+deploy/backups
+design

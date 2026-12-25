@@ -9,7 +9,8 @@ const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), 
 const external = Object.keys(pkg.dependencies ?? {}).filter((name) => !name.startsWith("@lumio/"));
 
 await build({
-  entryPoints: ["src/index.ts"],
+  // Production applies migrations with the same image (see deploy/compose.yml).
+  entryPoints: { index: "src/index.ts", migrate: "../../packages/db/src/migrate.ts" },
   outdir: "dist",
   bundle: true,
   platform: "node",

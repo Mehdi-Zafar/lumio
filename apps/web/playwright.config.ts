@@ -13,11 +13,17 @@ const transcription = aiEnabled && process.env.STT_PROVIDER === "openai-compatib
 const webPort = Number(process.env.E2E_WEB_PORT ?? 5173);
 const baseURL = process.env.E2E_BASE_URL ?? `http://localhost:${webPort}`;
 
+/** For a trial of the production stack with its own certificates (docs/deployment.md). */
+const ignoreCertificates = process.env.E2E_IGNORE_HTTPS_ERRORS === "true";
+
 /** Chromium with fake camera and microphone, so calls run without hardware or permission prompts. */
 const fakeMedia = {
   permissions: ["camera", "microphone"],
   launchOptions: {
-    args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required"],
+    args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required"].concat(
+      // TURN over TLS checks certificates apart from the page, so the page setting below does not cover it.
+      ignoreCertificates ? ["--ignore-certificate-errors"] : [],
+    ),
   },
 };
 
@@ -40,6 +46,7 @@ export default defineConfig({
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : [["list"]],
   use: {
     baseURL,
+    ignoreHTTPSErrors: ignoreCertificates,
     actionTimeout: ACTION_MS,
     navigationTimeout: NAVIGATION_MS,
     trace: "retain-on-failure",

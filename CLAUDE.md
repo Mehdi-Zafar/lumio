@@ -24,6 +24,7 @@ pnpm db:migrate               # apply migrations
 pnpm dev                      # api :3001 + web :5173 (Vite proxies /api and /ws) + agent (health :8081)
 pnpm typecheck && pnpm lint && pnpm test
 pnpm e2e --project=chromium   # Playwright with fake camera/mic; starts api, web and agent if not running
+cd deploy && docker compose up -d --build  # production stack; needs deploy/.env from init.sh (docs/deployment.md)
 pnpm --filter @lumio/desktop dev          # desktop app; LUMIO_SERVER_URL=http://localhost:5173 for the local stack
 pnpm --filter @lumio/desktop e2e          # Playwright against the real Electron app
 pnpm --filter @lumio/desktop package:win  # installer in apps/desktop/release (settings: electron-builder.config.mjs)

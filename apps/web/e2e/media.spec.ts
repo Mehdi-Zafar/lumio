@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { decodedFrames, hostNewMeeting, joinAsGuest, joinFromPreJoin, moreMenu } from "./helpers";
+import { decodedFrames, hostNewMeeting, joinAsGuest, joinFromPreJoin, moreMenu, isOwnHost } from "./helpers";
 
 /** The average colour of the middle of a video, to tell the fake camera's pattern from a replaced background. */
 async function colourOf(page: Page, selector: string): Promise<{ r: number; g: number; b: number }> {
@@ -34,7 +34,7 @@ test.describe("background effects and captions placement", () => {
     const elsewhere: string[] = [];
     page.on("request", (request) => {
       const url = new URL(request.url());
-      if (url.protocol.startsWith("http") && !["localhost", "127.0.0.1"].includes(url.hostname)) {
+      if (url.protocol.startsWith("http") && !isOwnHost(url.hostname)) {
         elsewhere.push(url.origin);
       }
     });

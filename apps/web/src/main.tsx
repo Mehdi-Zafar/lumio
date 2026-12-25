@@ -1,3 +1,5 @@
+// First, because schemas are checked while other modules load.
+import "./lib/zod-setup";
 import "./styles/app.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRouter, RouterProvider } from "@tanstack/react-router";

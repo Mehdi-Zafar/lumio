@@ -1,5 +1,5 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
-import { hostNewMeeting, joinAsGuest, joinAsMember, joinFromPreJoin, moreMenu, openPeople, tile } from "./helpers";
+import { expect, test, type Browser, type Page, type Request } from "@playwright/test";
+import { hostNewMeeting, joinAsGuest, joinAsMember, joinFromPreJoin, moreMenu, openPeople, tile, isOwnHost } from "./helpers";
 
 /** Phase 5: every feature, used by three people at once. */
 
@@ -193,12 +193,12 @@ test.describe("phase 5: doing things together", () => {
 
   test("whiteboard", async ({ page, browser }) => {
     const { hina, omar, everyone } = await threePeople(page, browser);
-    const thirdParty: string[] = [];
+    const thirdParty: Request[] = [];
     for (const person of everyone) {
       person.on("request", (request) => {
         const url = new URL(request.url());
-        if (url.protocol.startsWith("http") && url.hostname !== "localhost") {
-          thirdParty.push(url.hostname);
+        if (url.protocol.startsWith("http") && !isOwnHost(url.hostname)) {
+          thirdParty.push(request);
         }
       });
     }
@@ -240,7 +240,9 @@ test.describe("phase 5: doing things together", () => {
     await moreMenu(omar, "Whiteboard");
     await expect.poll(() => inkOnBoard(omar), { timeout: 30_000 }).toBeGreaterThan(withOne * 1.5);
     await page.screenshot({ path: "test-results/phase5-whiteboard.png" });
-    expect(thirdParty).toEqual([]);
+    // An installed server's security policy stops some before they are sent; those are reported here as well.
+    const sent = thirdParty.filter((request) => request.failure()?.errorText !== "csp");
+    expect(sent.map((request) => `${request.url()} ${request.failure()?.errorText ?? "sent"}`)).toEqual([]);
     await closeGuests(hina, omar);
   });
 

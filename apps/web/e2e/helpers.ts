@@ -134,3 +134,9 @@ export function messages(page: Page) {
 
 /** The servers' master switch for captions, transcripts and the assistant (playwright.config.ts loads .env). */
 export const aiEnabled = process.env.AI_ENABLED === "true" || process.env.AI_ENABLED === "1";
+
+/** True for the server under test, including the rtc. and files. names of an installed one; false for any other site. */
+export function isOwnHost(hostname: string): boolean {
+  const own = process.env.E2E_BASE_URL ? new URL(process.env.E2E_BASE_URL).hostname : "localhost";
+  return ["localhost", "127.0.0.1", own, `rtc.${own}`, `files.${own}`].includes(hostname);
+}
