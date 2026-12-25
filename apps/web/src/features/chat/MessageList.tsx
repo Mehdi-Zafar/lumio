@@ -217,33 +217,36 @@ export function MessageList({
         ) : null}
         {!hasPreviousPage ? intro : null}
         {messages.length === 0 && pending.length === 0 ? <p className="px-4 py-6 text-center text-14 text-muted">{emptyText}</p> : null}
-        <ol role="log" aria-label={thread ? "Thread replies" : "Messages"} className="flex flex-col px-1">
-          {messages.map((message, index) => {
-            const previous = messages[index - 1];
-            const newDay = !previous || new Date(previous.createdAt).toDateString() !== new Date(message.createdAt).toDateString();
-            return (
-              <Fragment key={message.id}>
-                {newDay ? (
-                  <li role="separator" className="my-3 flex items-center gap-3 px-3 text-12 font-semibold text-muted">
-                    <span className="h-px flex-1 bg-line" />
-                    {dayLabel(new Date(message.createdAt))}
-                    <span className="h-px flex-1 bg-line" />
-                  </li>
-                ) : null}
-                <MessageItem
-                  message={message}
-                  me={me}
-                  grouped={!newDay && isGrouped(previous, message)}
-                  members={members}
-                  canPost={canPost}
-                  highlighted={highlight === message.id}
-                  onOpenThread={onOpenThread}
-                />
-              </Fragment>
-            );
-          })}
-          {live ? pending.map((entry) => <PendingItem key={entry.clientId} pending={entry} author={myName} onRetry={() => retry(entry)} />) : null}
-        </ol>
+        {/* The list is inside the log, since a role on the list itself would stop it being a list. */}
+        <div role="log" aria-label={thread ? "Thread replies" : "Messages"}>
+          <ol className="flex flex-col px-1">
+            {messages.map((message, index) => {
+              const previous = messages[index - 1];
+              const newDay = !previous || new Date(previous.createdAt).toDateString() !== new Date(message.createdAt).toDateString();
+              return (
+                <Fragment key={message.id}>
+                  {newDay ? (
+                    <li className="my-3 flex items-center gap-3 px-3 text-12 font-semibold text-muted">
+                      <span className="h-px flex-1 bg-line" />
+                      {dayLabel(new Date(message.createdAt))}
+                      <span className="h-px flex-1 bg-line" />
+                    </li>
+                  ) : null}
+                  <MessageItem
+                    message={message}
+                    me={me}
+                    grouped={!newDay && isGrouped(previous, message)}
+                    members={members}
+                    canPost={canPost}
+                    highlighted={highlight === message.id}
+                    onOpenThread={onOpenThread}
+                  />
+                </Fragment>
+              );
+            })}
+            {live ? pending.map((entry) => <PendingItem key={entry.clientId} pending={entry} author={myName} onRetry={() => retry(entry)} />) : null}
+          </ol>
+        </div>
         {isFetchingNextPage ? (
           <div className="flex justify-center py-2">
             <Spinner label="Loading newer messages" className="text-muted" />

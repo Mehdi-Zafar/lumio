@@ -31,7 +31,7 @@ function CopyLink({ code, label }: { code: string; label: string }) {
   return (
     <button
       type="button"
-      aria-label={copied ? "Copied" : `Copy invite link for ${label}`}
+      aria-label={copied ? "Copied" : `Copy link for ${label}`}
       className={action}
       onClick={() => {
         void platform()
@@ -126,7 +126,7 @@ function UpcomingRow({ meeting }: { meeting: ScheduledMeeting }) {
       </div>
       <div className="-ml-3 flex flex-wrap items-center">
         <CopyLink code={meeting.code} label={meeting.title} />
-        <a href={`/api/meetings/${meeting.code}/calendar.ics`} download className={action} aria-label={`Add ${meeting.title} to your calendar`}>
+        <a href={`/api/meetings/${meeting.code}/calendar.ics`} download className={action} aria-label={`Add to calendar: ${meeting.title}`}>
           Add to calendar
         </a>
         {meeting.isHost ? (

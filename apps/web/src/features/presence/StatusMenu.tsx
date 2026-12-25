@@ -49,10 +49,12 @@ export function StatusMenu({ userId, name }: { userId: string; name: string }) {
         <DropdownMenu.Trigger asChild>
           <button
             type="button"
-            aria-label={`Your status: ${describePresence(presence)}`}
             className="relative grid size-11 place-items-center rounded-full hover:bg-raised"
           >
-            <Avatar name={name} size="sm" className={tileColorClass(userId)} />
+            <span className="sr-only">Your status: {describePresence(presence)}</span>
+            <span aria-hidden>
+              <Avatar name={name} size="sm" className={tileColorClass(userId)} />
+            </span>
             <span className={cn("absolute bottom-1.5 right-1.5 size-3 rounded-full ring-2 ring-surface", presenceTone(presence))} />
           </button>
         </DropdownMenu.Trigger>

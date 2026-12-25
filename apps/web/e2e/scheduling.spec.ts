@@ -24,7 +24,7 @@ test("a host schedules a repeating meeting, exports it, changes it and cancels i
   await expect(upcoming).toContainText("Weekly on");
 
   const download = page.waitForEvent("download");
-  await upcoming.getByRole("link", { name: "Add Design review to your calendar" }).click();
+  await upcoming.getByRole("link", { name: "Add to calendar: Design review" }).click();
   const file = await readFile(await (await download).path(), "utf8");
   expect(file).toContain("SUMMARY:Design review");
   expect(file).toContain("RRULE:FREQ=WEEKLY");
