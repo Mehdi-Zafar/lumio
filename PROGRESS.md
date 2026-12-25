@@ -395,3 +395,41 @@ Commits `ab1c506` and `e579336`. Decisions D62–D65.
 - The global shortcuts are registered with Windows, but the tests call their actions; nobody pressed the real keys.
 - The source picker for screen share is skipped by the tests, and nobody looked at the mini window, picker or setup
   page in both themes. Google sign-in inside the app was not tried.
+
+## Phase 8: Hardening and deployment — done on a local trial; never installed on a public server
+
+`deploy/` runs a whole Lumio server with Docker Compose (`docs/deployment.md`). Decisions D70–D80.
+
+### Verified (run, passing, 2026-12-26, production images on Windows with Docker Desktop)
+- `pnpm typecheck`, `pnpm lint`: clean. Tests: ui 15, shared 19, web 43, desktop 12, agent 4, api 72. The API files ran in two
+  halves with separate databases; `chat.test.ts` hit a 10 s setup limit on the busy machine and passed when run again.
+- `production.spec.ts` against the stack: a two-person call with video both ways when the browser may use only TURN over TLS on port
+  443; the content security policy blocks nothing the app needs; internal addresses do not answer.
+- `accessibility.spec.ts`: no WCAG 2.2 AA problems that axe can find, on 21 screens, panels and dialogs in both themes.
+- Recording and playback without AI (`recording.spec.ts`, new test).
+- The rest of the browser suite against the same stack. Every test that does not need AI passed, but **not in one run**: five failed at
+  first. Two were tests that assumed `localhost`, two timed out while the machine was overloaded and passed alone, and one had both.
+- Backup, then restore of the database and files, with data that was changed in between.
+- API load, on this laptop with the load generator beside it: 200 guests joined and sent 5 messages each with no failures. It was
+  slow: with 50 guests sending without a pause, the median send took 1.2 s in one run and 3 s in another.
+- Dependencies: no high-severity advisories left in what production uses (5 lower ones remain).
+
+### Security changes
+- Old tokens no longer bring back a removed person or withdrawn rights (D73). Passcode guesses are limited per network (D74).
+- Logs leave out query strings and reset tokens (D75). Security headers on the API and the web app. WebSocket floods are cut off.
+
+### Defects found by running the stack, fixed
+- The web server answered every API request with the web page, and blocked signalling and downloads.
+- People who could only use TURN joined without audio or video.
+- The first recording after a restart failed, because the recorder's Chrome started too slowly.
+- A backup that failed half way left a file that looked complete.
+- Two labels did not match their visible text, and the message list was not announced as a list.
+
+### Known gaps (honest)
+- **Never run on a real server**: real certificates, a public address, a firewall and a Linux host are untested.
+- **Media load was not tested.** 50 participants with video in one call (SPEC.md section 7) has not been tried.
+- The transcription agent's image builds but was not started. AI tests were skipped, since AI is off.
+- The accessibility audit is automatic only; nobody tried a screen reader. Firefox, Safari and real phones are untested.
+- The "Recording" notice shows up to 20 s before the recorder has a picture. Stopping before that saves nothing; the page says so.
+- `electron-builder` (build time only) still has high-severity advisories in `tar`.
+- CI has never run.
