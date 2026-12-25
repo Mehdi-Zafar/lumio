@@ -331,3 +331,42 @@ stay filled in. It covers captions and transcripts as well as the assistant, sin
 the transcript. Recording is not affected. What the server does not offer is now left out of the menus and the command
 palette instead of being shown greyed out. Transcripts and summaries saved earlier stay readable. It is a server
 setting, not a `VITE_` one: the web app asks `/api/config`, so changing it needs a restart, not a rebuild.
+
+## Finishing the gaps, and Phase 7
+
+**D62. Account mail exists only when `SMTP_URL` is set.** Password reset and email verification are then offered;
+without it the links are hidden and nothing pretends to send. Mail goes out in the background, so the time a mail server
+takes cannot reveal whether an address has an account, and failures are logged without the address or the link.
+
+**D63. Web Push goes only to the browsers' own push services.** A push subscription contains a URL that this server
+will call, so any host outside the known list is refused; otherwise a signed-in person could make the server
+request internal addresses. `PUSH_EXTRA_HOSTS` adds to the list. At most ten browsers are kept per person, "do not
+disturb" is respected, and the service worker shows nothing while a Lumio window is visible. It caches nothing.
+
+**D64. Recordings are kept until deleted unless `RECORDING_RETENTION_DAYS` says otherwise.** Deleting people's
+recordings must be something an operator chose, so the default is 0 (keep).
+
+**D65. Virtual backgrounds run entirely in the browser with files this app serves.** The segmentation runtime and model
+are bundled instead of being fetched from a public CDN, so no request leaves the server's own origin. A person's own
+picture stays in their browser and is not uploaded.
+
+**D66. The desktop app shows the web app from the server; it does not carry its own copy.** SPEC.md section 3 says the
+desktop app reuses the Vite build. Loading that build from the server keeps cookies, sign-in, links and WebSockets on one
+origin, and a server upgrade never leaves an older desktop client behind. The cost is that the app needs its server
+to start; it says so and offers to retry or change server. The server comes from `LUMIO_SERVER_URL`, the saved choice or
+the address the installer was built with, in that order, and must be https unless it is this computer.
+
+**D67. The desktop window trusts one origin.** The bridge (`window.lumioDesktop`) is exposed only on the server's pages,
+and the main process checks the sender of every message again. Other links open in the system browser, and file and
+custom schemes are refused. `lumio://` links can reach only a meeting, a chat or the home page. A link never
+interrupts a call in progress. Installed builds also turn off Electron's Node mode, inspector and `NODE_OPTIONS`, and
+load code only from their own checked archive.
+
+**D68. Desktop updates come from a plain folder on a web server, set when the installer is built.** No update service is
+needed: upload what `package:*` writes to `release/`. Without `LUMIO_BUILD_UPDATE_URL` the app never looks for
+updates. The packaging configuration is a script and not YAML because the updater needs a feed file inside the
+installer exactly when that address is set.
+
+**D69. Joining a call tries three times.** A LiveKit server that is briefly overloaded refuses new connections and accepts
+them a moment later. One refusal used to end the call, and for a ringing call it also cancelled the ring. The client now
+waits 1 s and then 2.5 s before giving up. A refusal that says "not allowed" is final and is not retried.

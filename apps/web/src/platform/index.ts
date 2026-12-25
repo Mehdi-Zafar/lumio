@@ -1,3 +1,4 @@
+import type { CallShellCommand, CallShellState } from "@lumio/shared";
 import type { ScreenShareCaptureOptions } from "livekit-client";
 
 /**
@@ -31,9 +32,15 @@ export type Platform = {
   subscribePush(serverKey: Uint8Array<ArrayBuffer>): Promise<PushSubscription>;
   /** Unread count shown on the tab title (or the dock/taskbar badge on desktop). */
   setBadge(count: number): void;
+  /** Desktop: tells the tray, the mini window and the global shortcuts about the call (null when it ends). */
+  reportCall(state: CallShellState | null): void;
+  /** Desktop: the shell asks the call to mute, switch the camera or leave. Returns an unsubscribe. */
+  onCallCommand(listener: (command: CallShellCommand) => void): () => void;
+  /** Desktop: the shell asks the app to open a path (a lumio:// link). Returns an unsubscribe. */
+  onOpenPath(listener: (path: string) => void): () => void;
 };
 
-const webPlatform: Platform = {
+export const webPlatform: Platform = {
   kind: "web",
   async copyText(text) {
     await navigator.clipboard.writeText(text);
@@ -125,6 +132,15 @@ const webPlatform: Platform = {
   setBadge(count) {
     const base = document.title.replace(/^\(\d+\+?\) /, "");
     document.title = count > 0 ? `(${count > 99 ? "99+" : count}) ${base}` : base;
+  },
+  reportCall() {
+    // Only the desktop shell has anything to show.
+  },
+  onCallCommand() {
+    return () => undefined;
+  },
+  onOpenPath() {
+    return () => undefined;
   },
 };
 

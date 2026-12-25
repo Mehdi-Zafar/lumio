@@ -3,6 +3,8 @@ packages:
   - "packages/*"
 allowBuilds:
   '@livekit/local-inference': false
+  electron: true
+  electron-winstaller: false
   esbuild: true
   onnxruntime-node: false
 minimumReleaseAgeExclude:

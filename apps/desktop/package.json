@@ -1,0 +1,37 @@
+{
+  "name": "@lumio/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "productName": "Lumio",
+  "description": "Lumio desktop app",
+  "author": "Lumio",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "dev": "tsx build.ts && electron . --lumio-dev",
+    "build": "tsx build.ts",
+    "start": "electron .",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src e2e",
+    "test": "vitest run --passWithNoTests",
+    "e2e": "tsx build.ts && playwright test",
+    "package": "tsx build.ts && electron-builder --config electron-builder.config.mjs --publish never",
+    "package:win": "tsx build.ts && electron-builder --config electron-builder.config.mjs --win --publish never",
+    "package:mac": "tsx build.ts && electron-builder --config electron-builder.config.mjs --mac --publish never",
+    "package:linux": "tsx build.ts && electron-builder --config electron-builder.config.mjs --linux --publish never"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@lumio/shared": "workspace:*",
+    "@lumio/ui": "workspace:*",
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^26.6.11",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "electron-updater": "^6.8.11",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15",
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
+  }
+}

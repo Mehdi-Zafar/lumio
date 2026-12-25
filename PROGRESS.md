@@ -15,7 +15,7 @@ Works (verified):
 - API `/api/health` checks Postgres and Redis (integration test against Compose services).
 
 Not yet / skipped:
-- CI workflow written (`.github/workflows/ci.yml`) but not run: there is no GitHub remote.
+- CI workflow written (`.github/workflows/ci.yml`) but never run: nothing has been pushed to the GitHub remote.
 - Multi-participant browser check does not apply to Phase 0 (no calls yet).
 
 Setup notes:
@@ -47,7 +47,6 @@ Not verified / known gaps:
 - Google sign-in is built behind config and was not run (no credentials). Setup: create an OAuth client at
   https://console.cloud.google.com/apis/credentials with redirect URI `<APP_ORIGIN>/api/auth/callback/google`, then
   set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
-- Email verification and password reset are not enabled (no email provider configured).
 - Real iOS Safari / Android Chrome devices were not available; mobile was checked with Chromium Pixel 7 emulation.
 
 ## Phase 2: Layouts, screen share, annotations, reactions, hands, host controls, waiting room — done
@@ -138,15 +137,13 @@ Built at the user's request after the Phase 2 review. The build stops here again
 Decisions D24–D32 in `docs/decisions.md`.
 
 ### Known gaps (honest)
-- Calls ring only in open Lumio tabs: there is no Web Push or service worker, so a closed browser does not ring.
-  System notifications (`platform().notify`) and the app badge are wired but not verified (headless Chromium).
+- System notifications (`platform().notify`) and the app badge are wired but not verified in a browser (headless Chromium).
 - The ringtone (Web Audio) was not listened to; headless runs have no audio output.
 - "Away" after 5 minutes idle is implemented but not covered by tests.
 - Uploaded files are not scanned for malware. Only PNG, JPEG, GIF and WebP display inline; everything else is
   downloaded as an attachment.
 - Search uses the `simple` configuration, with prefix matching and no stemming ("meeting" does not match "meet").
 - Guests can use meeting chat only while their guest session lasts. They cannot see DMs or channels.
-- There is no channel rename, archive or member removal; the UI supports join, leave and adding members.
 - On phones, a toast briefly covers part of the conversation header.
 
 ## Phase 4: Scheduling, recording, captions, transcript, meeting page — done, with no all-green e2e run
@@ -208,14 +205,11 @@ Built at the user's request. The build stops here again: Phases 5–8 are not st
   captions lagged and sentences were missing from the transcript. Nothing tells the people in the call when this
   happens. Production should run Egress, the agent and speech-to-text on their own machines.
 - Transcript times come from when the agent hears speech, so under heavy load they drift later than the video.
-- The CI workflow now starts Egress and speech-to-text but has never run: there is no GitHub remote.
+- The CI workflow now starts Egress and speech-to-text but has never run.
 - Meeting page search covers one meeting at a time. Guests cannot open meeting pages.
 - Single occurrences of a repeating meeting cannot be moved or skipped. The `.ics` file describes clock changes
   for three years. Calendar files were parsed by tests but not imported into a calendar app.
-- Recordings are never deleted automatically (no retention setting), and cannot be downloaded as a button.
 - Firefox, Safari and real phones are untested for playback and capture.
-- The API exits if Redis stays unreachable: `realtime/hub.ts` does not handle a failed subscribe or publish
-  (present since Phase 2).
 - Dev-environment notes: on Windows, stopping `pnpm --filter @lumio/agent dev` (or the API's) can leave child
   processes running, and a second agent then competes for jobs. Docker Desktop's IPv6 forwarding once stopped
   answering, so everything using `localhost` hung while `127.0.0.1` worked; restarting Docker fixed it.
@@ -321,7 +315,6 @@ Built at the user's request. The build stops here: Phases 7–8 are not started.
 - Warm the model before an end-to-end run, and use `ollama serve` rather than the tray app.
 
 ### Known gaps (honest)
-- Virtual backgrounds (spec section 4) were never built. Captions can be placed but not floated.
 - Only the OpenAI-compatible language model adapter exists; no hosted provider was tried.
 - Only instant meetings can be encrypted. The command palette has no per-person actions.
 - The connection doctor was tested with stubbed statistics.
@@ -356,3 +349,49 @@ Decisions D49–D59 in `docs/decisions.md`.
   against warm servers; its first test timed out loading the first page on a cold start).
 - **Not verified:** a browser run with `AI_ENABLED=true`, and the meeting page with AI off. `recording.spec` is
   skipped while AI is off, so recording has no browser test in that mode yet.
+
+## Closing gaps from Phases 0–6 (2026-12-22)
+
+Commits `ab1c506` and `e579336`. Decisions D62–D65.
+
+- Password reset and email verification when `SMTP_URL` is set. Web Push for calls, mentions and missed calls when the
+  VAPID keys are set. Channel rename, archive and member removal. Recording download and optional automatic deletion.
+- Virtual backgrounds, front/back camera switch, screen wake lock, floating captions.
+- The API survives a Redis outage, and live updates requested right after a socket opens are no longer lost.
+- **Verified 2026-12-25:** the API tests for mail, push, channels and the realtime hub pass.
+- **Not verified:** a real mail server, a real push service, and backgrounds on a real camera. `channels.spec` and
+  `media.spec` were not re-run on 2026-12-25.
+
+## Phase 7: Electron desktop app — works on Windows; macOS not built
+
+### Verified (run, passing, 2026-12-25, Windows 11)
+- `pnpm typecheck`, `pnpm lint`: clean. `pnpm test`: ui 15, shared 19, web 43, agent 4, desktop 12, api 64, in one run.
+- `pnpm --filter @lumio/desktop e2e`, 4 tests against the real Electron app and SFU: the page gets the bridge and nothing
+  of Node; file links are refused; `lumio://` links open in the running app; tray state, mini window, shortcut
+  actions and screen share follow a call.
+- The installer from `package:win` (120 MB): silent install, start, a `lumio://` link opened through Windows, a native
+  notification in the Windows notification history, quit, and uninstall with nothing left but the settings folder.
+- An update: installed 0.1.0 found 0.1.1 in a local folder feed, downloaded it and installed it on quit.
+- Installed builds ignore `ELECTRON_RUN_AS_NODE`.
+- Web app after the shared changes: `call`, `calls` and `workspace` specs. One of 12 failed in the full run (below) and
+  passed after the fix.
+
+### Fixes made during verification
+- Every desktop test died at launch: the test passed a path ending in a backslash, which garbled the arguments.
+- The mini window stayed blank until something in the call changed.
+- Uninstalling left `lumio://` links pointing at the deleted program.
+- One refused connection ended a call. LiveKit answers "could not find any available nodes" for a moment when the machine
+  is starved, which may also explain some earlier intermittent failures. Joining now tries three times (D69).
+- A camera or microphone that failed to start threw the person out of the meeting. They now stay in and are told.
+  This path has no test.
+
+### Setup
+- `LUMIO_BUILD_SERVER_URL` and `LUMIO_BUILD_UPDATE_URL` when building; signing settings are listed in
+  `apps/desktop/electron-builder.config.mjs`.
+
+### Known gaps (honest)
+- **macOS has never been built or run.** A CI job for it exists but CI has never run. Linux was not tried either.
+- Installers are unsigned, so Windows SmartScreen warns about them. macOS updates need signing to work at all.
+- The global shortcuts are registered with Windows, but the tests call their actions; nobody pressed the real keys.
+- The source picker for screen share is skipped by the tests, and nobody looked at the mini window, picker or setup
+  page in both themes. Google sign-in inside the app was not tried.

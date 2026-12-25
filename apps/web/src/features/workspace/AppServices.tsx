@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { isCallActive } from "@/features/call/call-active";
 import { IncomingCalls } from "@/features/calls/IncomingCalls";
 import { ChatSync } from "@/features/chat/ChatSync";
 import { describeNotification, notificationsKey } from "@/features/notifications/NotificationsMenu";
@@ -59,6 +60,7 @@ function useOpenFromNotification(): void {
 
 function AccountServices({ userId }: { userId: string }) {
   const queryClient = useQueryClient();
+  const router = useRouter();
   useActivityReporter();
   usePreferenceSync(userId);
   usePushSync();
@@ -81,12 +83,12 @@ function AccountServices({ userId }: { userId: string }) {
           title: describeNotification(notification),
           body: notification.preview,
           tag: `notification-${notification.id}`,
-          onClick: () =>
-            notification.conversationId
-              ? window.location.assign(
-                  `/chat/${notification.conversationId}${notification.threadId ? `?thread=${notification.threadId}` : ""}`,
-                )
-              : undefined,
+          onClick: () => {
+            // Never leave a call because a notification was clicked.
+            if (notification.conversationId && !isCallActive()) {
+              router.history.push(`/chat/${notification.conversationId}${notification.threadId ? `?thread=${notification.threadId}` : ""}`);
+            }
+          },
         });
       }
     }

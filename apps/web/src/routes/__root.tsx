@@ -4,6 +4,7 @@ import { Button } from "@lumio/ui";
 import { CommandPalette } from "@/features/commands/CommandPalette";
 import { CustomizeDialog } from "@/features/preferences/CustomizeDialog";
 import { AppServices } from "@/features/workspace/AppServices";
+import { useOpenFromShell } from "@/features/workspace/use-open-from-shell";
 
 export type RouterContext = { queryClient: QueryClient };
 
@@ -16,6 +17,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
 });
 
 function RootLayout() {
+  useOpenFromShell();
   return (
     <>
       <Outlet />

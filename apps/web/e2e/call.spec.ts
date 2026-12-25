@@ -79,6 +79,29 @@ test.describe("phase 1: two-person call", () => {
     await context.close();
   });
 
+  test("a media server that refuses the first attempts does not end the call", async ({ page }) => {
+    // Sends the first media connections to a closed port, as a busy server would refuse them.
+    await page.addInitScript(() => {
+      const Real = window.WebSocket;
+      const refusals = { left: 2, seen: 0 };
+      (window as unknown as { refusals: typeof refusals }).refusals = refusals;
+      window.WebSocket = class extends Real {
+        constructor(url: string | URL, protocols?: string | string[]) {
+          const refuse = String(url).includes("/rtc") && refusals.left > 0;
+          if (refuse) {
+            refusals.left -= 1;
+            refusals.seen += 1;
+          }
+          super(refuse ? "ws://localhost:9" : url, protocols);
+        }
+      };
+    });
+    await hostNewMeeting(page, "Hamza Iqbal");
+    await joinFromPreJoin(page);
+    await expect(tile(page, "You")).toBeVisible({ timeout: 30_000 });
+    expect(await page.evaluate(() => (window as unknown as { refusals: { seen: number } }).refusals.seen)).toBe(2);
+  });
+
   test("an unknown meeting code shows a clear error", async ({ page }) => {
     await page.goto("/m/zzz-zzzz-zzz");
     await expect(page.getByText("We could not find a meeting with that code.", { exact: false })).toBeVisible();

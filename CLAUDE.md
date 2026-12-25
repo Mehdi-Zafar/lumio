@@ -9,6 +9,8 @@ Decisions: `docs/decisions.md` (add an entry for every non-obvious choice).
 - `apps/api` Fastify API (all secrets and server logic). Dev: `tsx watch`; prod: esbuild bundle.
 - `apps/agent` LiveKit Agents worker: live transcription and captions. Joins only rooms the API dispatches it to.
   The assistant (suggestions, catch-up, summary) runs in the API, against an OpenAI-compatible language model.
+- `apps/desktop` Electron shell around the web app served by a Lumio server (D66): tray, mini window, shortcuts,
+  `lumio://` links, updates. `src/main` main process, `src/preload` bridge, `src/panels` its own small pages.
 - `packages/ui` tokens (`tokens.css`), Tailwind bridge (`tailwind.css`), theme logic, primitives.
 - `packages/shared` Zod schemas and types shared by API and client.
 - `packages/db` Drizzle schema, client and migrations (`drizzle/`).
@@ -22,6 +24,9 @@ pnpm db:migrate               # apply migrations
 pnpm dev                      # api :3001 + web :5173 (Vite proxies /api and /ws) + agent (health :8081)
 pnpm typecheck && pnpm lint && pnpm test
 pnpm e2e --project=chromium   # Playwright with fake camera/mic; starts api, web and agent if not running
+pnpm --filter @lumio/desktop dev          # desktop app; LUMIO_SERVER_URL=http://localhost:5173 for the local stack
+pnpm --filter @lumio/desktop e2e          # Playwright against the real Electron app
+pnpm --filter @lumio/desktop package:win  # installer in apps/desktop/release (settings: electron-builder.config.mjs)
 pnpm db:generate              # after editing packages/db/src/schema.ts
 ```
 
@@ -61,3 +66,5 @@ pnpm db:generate              # after editing packages/db/src/schema.ts
   has it.
 - Appearance choices are applied in `features/preferences/apply.ts` and synced to the account; add a choice to the
   `Preferences` schema in `@lumio/shared`, not to `localStorage` on its own.
+- The desktop bridge type is `DesktopBridge` in `@lumio/shared`; web code reaches it only through `platform()`. Every
+  new message to the main process checks its sender in `apps/desktop/src/main/ipc.ts` and validates its input (D67).

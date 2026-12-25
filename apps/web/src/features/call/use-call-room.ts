@@ -1,9 +1,10 @@
 import type { JoinResponse } from "@lumio/shared";
-import { DisconnectReason, RoomEvent, Track, VideoPresets, type Room, type RoomOptions } from "livekit-client";
+import { ConnectionError, ConnectionErrorReason, DisconnectReason, RoomEvent, Track, VideoPresets, type Room, type RoomOptions } from "livekit-client";
 import { useEffect, useState } from "react";
 import { createRoom } from "@/features/encryption/room";
 import { AUDIO_CAPTURE, VIDEO_CAPTURE } from "@/features/media/use-preview-tracks";
 import type { JoinChoices } from "@/features/prejoin/PreJoin";
+import { toast } from "@/lib/toast";
 
 export type CallEnd =
   | { kind: "left" }
@@ -42,6 +43,28 @@ function endFor(reason: DisconnectReason | undefined): CallEnd {
   }
 }
 
+/** Waits before each new attempt to connect. A busy media server refuses a join for a moment, then accepts it. */
+const RETRY_DELAYS_MS = [1000, 2500];
+
+/** Connects, trying again after a refusal that may pass. `isCancelled` stops it once the caller has gone. */
+async function connectWithRetry(room: Room, join: JoinResponse, isCancelled: () => boolean): Promise<void> {
+  for (const delay of [...RETRY_DELAYS_MS, null]) {
+    try {
+      await room.connect(join.serverUrl, join.token);
+      return;
+    } catch (error) {
+      const refused = error instanceof ConnectionError && error.reason === ConnectionErrorReason.NotAllowed;
+      if (delay === null || refused || isCancelled()) {
+        throw error;
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, delay));
+      if (isCancelled()) {
+        throw error;
+      }
+    }
+  }
+}
+
 /**
  * Owns the LiveKit Room for one call: connects, publishes the pre-join tracks (so the camera never blinks
  * off between screens), applies the chosen speaker, and reports how the call ended.
@@ -52,25 +75,37 @@ export function useCallRoom(join: JoinResponse, choices: JoinChoices) {
 
   useEffect(() => {
     let cancelled = false;
-    const onDisconnected = (reason?: DisconnectReason) => setStatus({ phase: "ended", end: endFor(reason) });
+    let joined = false;
+    const onDisconnected = (reason?: DisconnectReason) => {
+      // Before the first connection this only means that one attempt failed; `connect` decides what follows.
+      if (joined) {
+        setStatus({ phase: "ended", end: endFor(reason) });
+      }
+    };
     room.on(RoomEvent.Disconnected, onDisconnected);
 
     const connect = async () => {
       try {
         await ready();
-        await room.connect(join.serverUrl, join.token);
-        if (cancelled) {
-          return;
-        }
-        setStatus({ phase: "connected" });
-        await publishChoices(room, choices);
-      } catch (error) {
+        await connectWithRetry(room, join, () => cancelled);
+      } catch {
         if (!cancelled) {
-          const message =
-            error instanceof Error && /permission|NotAllowed/i.test(error.message)
-              ? "Joined, but your camera or microphone could not start."
-              : "We could not connect to the meeting. Check your network and try again.";
+          const message = "We could not connect to the meeting. Check your network and try again.";
           setStatus({ phase: "ended", end: { kind: "failed", message } });
+        }
+        return;
+      }
+      if (cancelled) {
+        return;
+      }
+      joined = true;
+      setStatus({ phase: "connected" });
+      try {
+        await publishChoices(room, choices);
+      } catch {
+        // Being in the meeting without a camera or microphone is better than being thrown out of it.
+        if (!cancelled) {
+          toast("You joined, but your camera or microphone could not start.", "warning");
         }
       }
     };
