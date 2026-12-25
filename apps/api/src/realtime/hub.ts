@@ -11,6 +11,12 @@ const CONTROL_CHANNEL = "rtctl:revoke";
 /** Typing notices are relayed at most this often per socket and topic. */
 const TYPING_INTERVAL_MS = 2000;
 
+/** A tab subscribes to everything it shows when it connects, so a burst is normal; a steady flood is not. */
+const MESSAGE_BURST = 1000;
+const MESSAGES_PER_SECOND = 20;
+/** Far above what the app uses; keeps one socket from filling the server with subscriptions. */
+const MAX_TOPICS = 2000;
+
 /** Decides whether `user` may subscribe to `topic`. Return true to allow. */
 export type TopicAuthorizer = (user: SessionUser, topic: string) => Promise<boolean>;
 
@@ -29,6 +35,9 @@ type Connection = {
   topics: Set<string>;
   alive: boolean;
   typedAt: Map<string, number>;
+  /** Messages this socket may still send right now; refills over time. */
+  allowance: number;
+  allowanceAt: number;
 };
 
 /**
@@ -100,7 +109,16 @@ export class RealtimeHub {
   }
 
   async attach(socket: WebSocket, user: SessionUser, early: Buffer[] = []): Promise<void> {
-    const connection: Connection = { id: randomUUID(), socket, user, topics: new Set(), alive: true, typedAt: new Map() };
+    const connection: Connection = {
+      id: randomUUID(),
+      socket,
+      user,
+      topics: new Set(),
+      alive: true,
+      typedAt: new Map(),
+      allowance: MESSAGE_BURST,
+      allowanceAt: Date.now(),
+    };
     this.connections.add(connection);
 
     // The listener is registered before the first await: a client sends its subscriptions the moment the socket
@@ -109,6 +127,10 @@ export class RealtimeHub {
     let ready = false;
     const held: Buffer[] = [...early];
     socket.on("message", (raw: Buffer) => {
+      if (!this.spend(connection)) {
+        socket.close(1008, "Too many messages");
+        return;
+      }
       if (ready) {
         this.guard(this.onMessage(connection, raw), "message");
       } else {
@@ -146,6 +168,14 @@ export class RealtimeHub {
     this.subscriber.disconnect();
   }
 
+  private spend(connection: Connection): boolean {
+    const now = Date.now();
+    const refill = ((now - connection.allowanceAt) / 1000) * MESSAGES_PER_SECOND;
+    connection.allowance = Math.min(MESSAGE_BURST, connection.allowance + refill) - 1;
+    connection.allowanceAt = now;
+    return connection.allowance >= 0;
+  }
+
   private send(connection: Connection, event: ServerEvent): void {
     if (connection.socket.readyState === connection.socket.OPEN) {
       connection.socket.send(JSON.stringify(event));
@@ -174,6 +204,10 @@ export class RealtimeHub {
         this.send(connection, { type: "pong" });
         return;
       case "subscribe": {
+        if (connection.topics.size >= MAX_TOPICS) {
+          this.send(connection, { type: "error", message: "Too many subscriptions." });
+          return;
+        }
         const allowed = await this.isAllowed(connection.user, message.topic);
         if (!allowed) {
           this.send(connection, { type: "error", message: "Not allowed to subscribe to that topic." });

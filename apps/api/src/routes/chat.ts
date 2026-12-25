@@ -137,7 +137,8 @@ export function chatRoutes(chat: Chat): FastifyPluginAsync {
 
     // ----- DMs and channels (accounts only) --------------------------------------------------------
 
-    app.post("/dms", async (request) => {
+    // Both of these can reveal whether an email address has an account.
+    app.post("/dms", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (request) => {
       const viewer = requireAccount(request);
       const input = parse(StartDmInput, request.body);
       return { conversationId: await chat.openDm(viewer, "userId" in input ? { id: input.userId } : { email: input.email }) };
@@ -178,7 +179,7 @@ export function chatRoutes(chat: Chat): FastifyPluginAsync {
       return { ok: true };
     });
 
-    app.post<IdParams>("/channels/:id/members", async (request) => {
+    app.post<IdParams>("/channels/:id/members", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (request) => {
       const viewer = requireAccount(request);
       const input = parse(AddMembersInput, request.body);
       return { added: await chat.addChannelMembers(viewer, request.params.id, input.userIds, input.emails) };

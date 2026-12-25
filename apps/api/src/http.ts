@@ -42,6 +42,33 @@ export function requireAccount(request: FastifyRequest): SessionUser {
   return sessionUser;
 }
 
+/**
+ * What the log says about a request. Addresses can carry secrets (password reset and email tokens, sign-in codes)
+ * and private words (searches, file names), so the query string and the token in a reset link are left out.
+ */
+export function loggedRequest(request: FastifyRequest) {
+  const path = request.url.split("?", 1)[0] ?? "";
+  return {
+    method: request.method,
+    url: path.replace(/^(\/api\/auth\/reset-password\/).+/, "$1[token]"),
+    host: request.host,
+    remoteAddress: request.ip,
+  };
+}
+
+/** The API only answers with data: nothing it sends should run, be framed, be guessed at or be kept. */
+export function installSecurityHeaders(app: FastifyInstance): void {
+  app.addHook("onSend", async (_request, reply) => {
+    reply.header("x-content-type-options", "nosniff");
+    reply.header("x-frame-options", "DENY");
+    reply.header("referrer-policy", "no-referrer");
+    reply.header("content-security-policy", "default-src 'none'; frame-ancestors 'none'");
+    if (!reply.hasHeader("cache-control")) {
+      reply.header("cache-control", "no-store");
+    }
+  });
+}
+
 /** Converts thrown errors into the shared ApiErrorBody shape. Internal details are never leaked. */
 export function installErrorHandler(app: FastifyInstance): void {
   app.setErrorHandler((error: unknown, request: FastifyRequest, reply: FastifyReply) => {

@@ -7,7 +7,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { Redis } from "ioredis";
 import { createAuth, googleEnabled, type Auth } from "./auth";
 import type { Config } from "./config";
-import { installErrorHandler, type SessionUser } from "./http";
+import { installErrorHandler, installSecurityHeaders, loggedRequest, type SessionUser } from "./http";
 import { createLiveKit, type LiveKit } from "./livekit";
 import { authRoutes } from "./routes/auth";
 import { healthRoutes } from "./routes/health";
@@ -92,6 +92,7 @@ export async function buildServer(config: Config): Promise<FastifyInstance> {
         paths: ["req.headers.cookie", "req.headers.authorization", "res.headers['set-cookie']"],
         remove: true,
       },
+      serializers: { req: loggedRequest },
     },
     bodyLimit: 1_048_576,
   });
@@ -216,6 +217,7 @@ export async function buildServer(config: Config): Promise<FastifyInstance> {
   });
 
   installErrorHandler(app);
+  installSecurityHeaders(app);
 
   await app.register(rateLimit, {
     global: true,
