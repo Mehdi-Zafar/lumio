@@ -32,13 +32,15 @@ export function livekitWebhookRoutes(livekit: LiveKit, moderation: Moderation): 
       const roomSid = event.room?.sid;
       // Recorders and agents come and go without being attendees or counting as the call being answered.
       const person = event.participant && isPerson(event.participant) ? event.participant : null;
-      // Breakout rooms and huddles belong to a meeting but are not meetings: only departures matter.
+      // Breakout rooms and huddles belong to a meeting but are not meetings, so they keep no history.
       const side = parseSideRoomName(roomName);
       if (side) {
-        if (event.event === "participant_left" && person?.identity) {
+        if ((event.event === "participant_left" || event.event === "participant_joined") && person?.identity) {
           const row = await findMeetingById(db, side.meetingId);
-          if (row) {
+          if (row && event.event === "participant_left") {
             await sideRooms.disconnected(row, person.identity, side.ref);
+          } else if (row) {
+            await sideRooms.arrived(row, person.identity, side.ref);
           }
         }
         return reply.code(200).send({ ok: true });
@@ -63,6 +65,11 @@ export function livekitWebhookRoutes(livekit: LiveKit, moderation: Moderation): 
           break;
         case "participant_joined":
           if (person?.identity) {
+            const row = await findMeetingById(db, roomName);
+            if (row && !(await moderation.arrived(row, person.identity))) {
+              request.log.info({ room: roomName }, "turned away someone who was removed");
+              break;
+            }
             const session = roomSid ? await sessions.ensure(roomName, roomSid) : null;
             if (session) {
               await sessions.attendeeJoined(session.id, person.identity, person.name || person.identity);

@@ -12,7 +12,7 @@ import {
 import { TrackSource, type ParticipantInfo } from "livekit-server-sdk";
 import type { LiveKit } from "../livekit";
 import type { Lobby } from "./lobby";
-import { setCohost, settingsOf, type MeetingRow } from "./meetings";
+import { savedHostRole, setCohost, settingsOf, type MeetingRow } from "./meetings";
 import { allowedSources, permissionFor } from "./permissions";
 
 const sourcesForKind: Record<"audio" | "video" | "screen", TrackSource[]> = {
@@ -20,6 +20,19 @@ const sourcesForKind: Record<"audio" | "video" | "screen", TrackSource[]> = {
   video: [TrackSource.CAMERA],
   screen: [TrackSource.SCREEN_SHARE, TrackSource.SCREEN_SHARE_AUDIO],
 };
+
+/** True when the media server already lets `info` publish exactly `sources`. */
+function samePublishing(info: ParticipantInfo, sources: TrackSource[]): boolean {
+  const permission = info.permission;
+  if (!permission || permission.canPublish !== sources.length > 0) {
+    return false;
+  }
+  return (
+    sources.length === 0 ||
+    (permission.canPublishSources.length === sources.length &&
+      sources.every((source) => permission.canPublishSources.includes(source)))
+  );
+}
 
 export function createModeration(db: Database, livekit: LiveKit, lobby: Lobby) {
   function roleOf(info: ParticipantInfo): ParticipantRole {
@@ -133,6 +146,32 @@ export function createModeration(db: Database, livekit: LiveKit, lobby: Lobby) {
     }
   }
 
+  /**
+   * Checks someone who has just connected. A token stays valid until it expires and LiveKit does not revoke it, so
+   * an old one could bring back a removed person, or rights the host has taken away since. Returns false when
+   * they were turned away.
+   */
+  async function arrived(row: MeetingRow, identity: string): Promise<boolean> {
+    const role = await savedHostRole(db, row, identity);
+    if (role !== "host" && (await lobby.isRemoved(row.id, identity))) {
+      await livekit.rooms.removeParticipant(row.id, identity).catch(() => {});
+      return false;
+    }
+    const info = await livekit.findParticipant(row.id, identity);
+    const metadata = info ? livekit.metadataOf(info) : null;
+    if (!info || !metadata) {
+      return true;
+    }
+    const current = role ?? (isHostRole(metadata.role) ? "participant" : metadata.role);
+    const settings = settingsOf(row);
+    const canSpeak = metadata.canSpeak === true;
+    const allowed = allowedSources(current, settings, canSpeak, metadata.away);
+    if (current !== metadata.role || !samePublishing(info, allowed)) {
+      await enforce(row, info, current, settings, canSpeak, { ...metadata, role: current });
+    }
+    return true;
+  }
+
   /** Raises or lowers the caller's own hand. The time it was raised orders the speaker queue. */
   async function setHand(row: MeetingRow, identity: string, raised: boolean): Promise<void> {
     await requireTarget(row, identity);
@@ -172,7 +211,7 @@ export function createModeration(db: Database, livekit: LiveKit, lobby: Lobby) {
     return longest.identity;
   }
 
-  return { applySettingsToRoom, act, setAway, setHand, endForAll, handleDeparture };
+  return { applySettingsToRoom, act, arrived, setAway, setHand, endForAll, handleDeparture };
 }
 
 export type Moderation = ReturnType<typeof createModeration>;

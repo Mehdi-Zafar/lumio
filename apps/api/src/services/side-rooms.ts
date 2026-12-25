@@ -219,6 +219,25 @@ export function createSideRooms(deps: {
     await moderation.setAway(row, userId, null);
   }
 
+  /**
+   * Someone connected to a side room. An old token outlives being moved, removed or the room closing, so check
+   * that they still belong there, and that the main room cannot hear them.
+   */
+  async function arrived(row: MeetingRow, userId: string, ref: SideRoomRef): Promise<void> {
+    const name = sideRoomName(row.id, ref);
+    const inMain = await livekit.findParticipant(row.id, userId);
+    const metadata = inMain ? livekit.metadataOf(inMain) : null;
+    const elsewhere = metadata?.away && (metadata.away.id !== ref.id || metadata.away.kind !== ref.kind);
+    if (!metadata || elsewhere || !(await mayEnter(row, userId, metadata.role, ref))) {
+      await livekit.rooms.removeParticipant(name, userId).catch(() => {});
+      return;
+    }
+    // They may have left again by the time this runs.
+    if (!metadata.away && (await livekit.findParticipant(name, userId))) {
+      await moderation.setAway(row, userId, ref);
+    }
+  }
+
   /** Someone left or was removed from the meeting, so they leave its side rooms too. */
   async function expel(meetingId: string, userId: string): Promise<void> {
     for (const name of await redis.smembers(keys.rooms(meetingId))) {
@@ -232,7 +251,7 @@ export function createSideRooms(deps: {
     await deleteRooms(meetingId);
   }
 
-  return { openBreakouts, assign, closeBreakouts, huddle, decline, enter, leave, disconnected, expel, closeAll };
+  return { openBreakouts, assign, closeBreakouts, huddle, decline, enter, leave, arrived, disconnected, expel, closeAll };
 }
 
 export type SideRooms = ReturnType<typeof createSideRooms>;

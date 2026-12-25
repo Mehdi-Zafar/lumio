@@ -204,19 +204,21 @@ export async function hostNameOf(db: Database, row: MeetingRow): Promise<string>
   return rows[0]?.name ?? "Host";
 }
 
-export async function roleFor(db: Database, row: MeetingRow, viewer: SessionUser): Promise<ParticipantRole> {
-  if (row.hostId === viewer.id) {
+/** "host" or "cohost" if this user is one according to the database, otherwise null. */
+export async function savedHostRole(db: Database, row: MeetingRow, userId: string): Promise<"host" | "cohost" | null> {
+  if (row.hostId === userId) {
     return "host";
   }
   const cohost = await db
     .select({ userId: meetingCohost.userId })
     .from(meetingCohost)
-    .where(and(eq(meetingCohost.meetingId, row.id), eq(meetingCohost.userId, viewer.id)))
+    .where(and(eq(meetingCohost.meetingId, row.id), eq(meetingCohost.userId, userId)))
     .limit(1);
-  if (cohost.length > 0) {
-    return "cohost";
-  }
-  return viewer.isAnonymous ? "guest" : "participant";
+  return cohost.length > 0 ? "cohost" : null;
+}
+
+export async function roleFor(db: Database, row: MeetingRow, viewer: SessionUser): Promise<ParticipantRole> {
+  return (await savedHostRole(db, row, viewer.id)) ?? (viewer.isAnonymous ? "guest" : "participant");
 }
 
 export async function setCohost(db: Database, meetingId: string, userId: string, cohost: boolean): Promise<void> {
